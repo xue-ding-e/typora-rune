@@ -17,6 +17,10 @@ chmod +x Typora-Rune-v65-Linux-x64
 ./Typora-Rune-v65-Linux-x64
 ```
 
+## v65 构建说明
+
+v65 的 Windows 程序由 Windows 原生 MSVC 工具链构建，Linux 程序使用 Rust 1.99.1 和 Debian Bookworm 容器构建。两个平台都使用仓库中的锁文件。独立发行版使用 `v65` 标签，后续由 CNB 生成的标签还会带有构建编号。
+
 ## 本地开发
 
 - Windows 使用仓库锁定的 MSVC 工具链和 Windows SDK。`cargo build --locked` 生成调试程序。`.\scripts\package.ps1` 生成版本目录、便携 ZIP 与 SHA-256，发布构建会将开发机路径映射为通用路径。`-SkipBuild` 只适用于已经完成相同处理的程序。
