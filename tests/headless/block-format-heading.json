@@ -1,0 +1,4 @@
+[
+  { "t": 0.2, "type": "tap", "key": "block-editor" },
+  { "t": 0.45, "type": "key", "name": "1", "cmd": true }
+]

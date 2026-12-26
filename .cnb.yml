@@ -1,0 +1,89 @@
+# Only a push to main may build and attach packages.
+main:
+  push:
+    - name: test-and-package
+      runner:
+        cpus: 8
+      docker:
+        image: rust:1.99.1-bookworm
+        volumes:
+          - /usr/local/cargo/registry:copy-on-write
+          - /usr/local/cargo/git:copy-on-write
+          - /cnb-cache/target:copy-on-write
+      env:
+        PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+        RUSTUP_HOME: /usr/local/rustup
+        RUSTUP_TOOLCHAIN: 1.99.1-x86_64-unknown-linux-gnu
+        CARGO_HOME: /usr/local/cargo
+        CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+        CARGO_TERM_COLOR: never
+      stages:
+        - name: prepare-toolchains-and-dependencies
+          script: |
+            set -eu
+            apt-get -o Acquire::Retries=3 update
+            apt-get install -y --no-install-recommends mold libvulkan1 mesa-vulkan-drivers libxkbcommon-dev libwayland-dev g++-mingw-w64-x86-64-posix
+            rustup target add x86_64-pc-windows-gnu
+            cargo fetch --locked --target x86_64-unknown-linux-gnu --target x86_64-pc-windows-gnu
+        - name: test-and-build-in-parallel
+          # The jobs share downloaded sources but never lock one another's target directory.
+          jobs:
+            test:
+              env:
+                CARGO_TARGET_DIR: /cnb-cache/target/tests
+              script: cargo test --locked --offline --jobs 2
+            linux-x64:
+              env:
+                CARGO_TARGET_DIR: /cnb-cache/target/linux
+              script: |
+                set -eu
+                cargo build --release --locked --offline --jobs 3
+                bash scripts/package-ci.sh linux
+            windows-x64:
+              env:
+                CARGO_TARGET_DIR: /cnb-cache/target/windows
+              script: |
+                set -eu
+                cargo build --release --locked --offline --jobs 3 --target x86_64-pc-windows-gnu
+                bash scripts/package-ci.sh windows
+        - name: verify-and-prepare-release
+          script: |
+            set -eu
+            label=$(sed -n 's/^pub const BUILD_LABEL: &str = "\(v[0-9][0-9]*\)";$/\1/p' src/main.rs)
+            test -n "$label"
+            cd dist/ci
+            cp ../../THIRD_PARTY_NOTICES.md "Typora-Rune-$label-Notices.md"
+            sha256sum "Typora-Rune-$label-Linux-x64" "Typora-Rune-$label-Windows-x64.exe" "Typora-Rune-$label-Notices.md" > SHA256SUMS
+            sha256sum -c SHA256SUMS
+            cat SHA256SUMS
+            # One tag per build, even when a commit is built more than once.
+            tag="$label-${CNB_BUILD_ID:?}"
+            echo "##[set-output tag=$tag]"
+            echo "##[set-output title=Typora Rune $label · $CNB_COMMIT_SHORT]"
+            {
+              echo "Windows x64 下载 .exe 后双击运行。Linux x64 下载 Linux 文件并赋予执行权限。"
+              echo
+              echo '### 本次更新'
+              echo
+              awk -v heading="## [$label]" 'index($0, heading) == 1 { show=1; next } show && /^## / {exit} show && /^- / {print}' ../../CHANGELOG.md
+              echo
+              echo "[查看提交 $CNB_COMMIT_SHORT](https://cnb.cool/$CNB_REPO_SLUG/-/commit/$CNB_COMMIT)"
+            } > release.md
+          exports:
+            tag: RELEASE_TAG
+            title: RELEASE_TITLE
+        - name: publish-version
+          type: git:release
+          options:
+            tag: "$RELEASE_TAG"
+            title: "$RELEASE_TITLE"
+            descriptionFromFile: dist/ci/release.md
+            overlying: true
+            latest: true
+        - name: upload-release-attachments
+          image: cnbcool/attachments:v1.1.5
+          settings:
+            tag: "$RELEASE_TAG"
+            attachments:
+              - "dist/ci/Typora-Rune-*"
+              - "dist/ci/SHA256SUMS"

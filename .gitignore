@@ -1,0 +1,35 @@
+# Rust build output and local packaging output
+/target/
+/dist/
+/exports/
+
+# Local diagnostics and capture data
+/analysis/
+*.cany/
+*.dmp
+*.profraw
+/private-backup/
+
+# Editors / OS
+/.idea/
+/.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Local logs, temporary files and local environment
+*.log
+*.tmp
+*.bak
+.env
+.env.*
+!.env.example
+
+# Generated test/coverage artifacts
+*.profdata
+/coverage/
+
+# OpenCode local session state
+/.opencode/

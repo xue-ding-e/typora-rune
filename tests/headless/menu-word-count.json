@@ -1,0 +1,4 @@
+[
+  { "t": 0.2, "type": "tap", "key": "menu-item-4" },
+  { "t": 0.55, "type": "tap", "key": "menu-word-count" }
+]

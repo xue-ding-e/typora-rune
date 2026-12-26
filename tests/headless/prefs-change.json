@@ -1,0 +1,5 @@
+[
+  { "t": 0.2, "type": "key", "name": "t", "cmd": true, "shift": true },
+  { "t": 0.7, "type": "drag", "key": "sidebar-resizer", "dx": 100, "dy": 0, "dur": 0.35 },
+  { "t": 1.4, "type": "move", "x": 1800, "y": 600 }
+]

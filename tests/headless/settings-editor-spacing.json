@@ -1,0 +1,9 @@
+[
+  { "t": 0.2, "type": "key", "name": ",", "cmd": true },
+  { "t": 0.6, "type": "tap", "key": "settings-tab-editor" },
+  { "t": 1.0, "type": "tap", "key": "settings-font-increase" },
+  { "t": 1.2, "type": "tap", "key": "settings-font-increase" },
+  { "t": 1.5, "type": "tap", "key": "settings-spacing-increase" },
+  { "t": 1.7, "type": "tap", "key": "settings-spacing-increase" },
+  { "t": 1.9, "type": "tap", "key": "settings-spacing-increase" }
+]

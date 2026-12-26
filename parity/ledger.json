@@ -1,0 +1,279 @@
+{
+  "schema": 2,
+  "project": "typora-rune",
+  "baseline_build": "v65",
+  "updated": "2026-12-26",
+  "status_legend": {
+    "implemented": "已实现并验证所列场景",
+    "partial": "已覆盖基本场景，仍有已知限制",
+    "open": "尚未提供"
+  },
+  "entries": [
+    {
+      "id": "PAR-001",
+      "area": "inline-format",
+      "title": "行内格式",
+      "priority": "P0",
+      "status": "partial",
+      "expected": "在光标处或选区切换格式，保留文字和编辑模式。",
+      "rune_implementation": "同一选区反复执行命令可取消样式，格式范围映射回 Markdown。",
+      "verification": [
+        "app::tests::inline_format_at_caret_targets_current_word",
+        "app::tests::repeated_inline_shortcuts_toggle_the_same_current_word_span"
+      ],
+      "next_action": "继续检验跨段格式和输入法组合。"
+    },
+    {
+      "id": "PAR-002",
+      "area": "inline-format",
+      "title": "混合格式",
+      "priority": "P0",
+      "status": "partial",
+      "expected": "样式交叠时保留可见文字和已有格式。",
+      "rune_implementation": "简单段落使用富文本编辑，不能安全往返的语法使用源码。",
+      "verification": [
+        "app::tests::crossing_inline_marks_keep_visible_text_and_semantics",
+        "app::tests::complex_inline_syntax_stays_in_source_mode"
+      ],
+      "next_action": "补充更复杂的行内对象组合。"
+    },
+    {
+      "id": "PAR-003",
+      "area": "lifecycle",
+      "title": "退出确认",
+      "priority": "P0",
+      "status": "partial",
+      "expected": "逐篇确认未保存的文档。",
+      "rune_implementation": "退出、取消、另存为和保存失败各有独立路径。",
+      "verification": [
+        "app::tests::exit_confirmation_keeps_discarded_drafts_if_cancelled_later",
+        "app::tests::failed_exit_save_keeps_the_document_and_confirmation"
+      ],
+      "next_action": "在各平台复核原生窗口退出和文件对话框。"
+    },
+    {
+      "id": "PAR-004",
+      "area": "lifecycle",
+      "title": "切换工作区",
+      "priority": "P1",
+      "status": "partial",
+      "expected": "未处理完所有修改前不替换当前工作区。",
+      "rune_implementation": "确认后继续原定操作，取消时保留草稿。",
+      "verification": [
+        "app::tests::workspace_confirmation_includes_current_block_and_cancel_forgets_action",
+        "app::tests::workspace_confirmation_waits_for_all_documents_before_discarding",
+        "app::tests::saved_workspace_confirmation_resumes_the_original_operation"
+      ],
+      "next_action": "覆盖更多系统对话框异常路径。"
+    },
+    {
+      "id": "PAR-005",
+      "area": "workspace",
+      "title": "文件树",
+      "priority": "P0-fixed-history",
+      "status": "implemented",
+      "expected": "点击根节点和文件夹可切换展开状态。",
+      "rune_implementation": "根节点与子目录分组分别记住折叠状态。",
+      "verification": [
+        "tests/headless/root-collapse-toggle.json",
+        "tests/headless/workspace-collapse.json"
+      ],
+      "next_action": ""
+    },
+    {
+      "id": "PAR-006",
+      "area": "outline",
+      "title": "文档大纲",
+      "priority": "P1",
+      "status": "implemented",
+      "expected": "按源码顺序显示标题，忽略代码围栏内的标题。",
+      "rune_implementation": "ATX 和 Setext 标题均能定位到源码偏移。",
+      "verification": [
+        "app::tests::outline_handles_setext_headings_and_strips_inline_markup",
+        "app::tests::outline_entries_carry_source_offsets_for_scroll_keys",
+        "tests/headless/outline-nav.json"
+      ],
+      "next_action": ""
+    },
+    {
+      "id": "PAR-007",
+      "area": "undo-redo",
+      "title": "撤销重做",
+      "priority": "P1",
+      "status": "partial",
+      "expected": "编辑和替换可以撤销并重做。",
+      "rune_implementation": "恢复文本、样式和对应选区。",
+      "verification": [
+        "app::tests::replace_current_and_all_are_undoable_and_redoable",
+        "app::tests::italic_without_selection_formats_current_word_and_undo_redo_restores_block"
+      ],
+      "next_action": "继续补充跨段和多文档编辑组合。"
+    },
+    {
+      "id": "PAR-008",
+      "area": "preferences",
+      "title": "偏好设置",
+      "priority": "P1",
+      "status": "partial",
+      "expected": "重启后保留所选主题、侧栏与导出设置。",
+      "rune_implementation": "提供通用、编辑器、Markdown、图像和导出设置。",
+      "verification": [
+        "app::tests::preferences_roundtrip_theme_sidebar_and_active_document",
+        "app::tests::preferences_roundtrip_editor_export_and_image_options",
+        "app::startup_tests::previous_theme_preferences_select_the_corresponding_new_palettes"
+      ],
+      "next_action": "复核不同缩放比例下的键盘操作。"
+    },
+    {
+      "id": "PAR-009",
+      "area": "images",
+      "title": "本地图片",
+      "priority": "P1",
+      "status": "implemented",
+      "expected": "复制、插入并在缺少目录时提示创建。",
+      "rune_implementation": "支持路径占位符及文件名冲突处理。",
+      "verification": [
+        "app::tests::image_preferences_and_insertion_respect_modes_placeholders_and_folder_creation",
+        "app::tests::missing_image_folder_offers_create_and_continue_confirmation"
+      ],
+      "next_action": ""
+    },
+    {
+      "id": "PAR-010",
+      "area": "images",
+      "title": "文档图片设置",
+      "priority": "P2",
+      "status": "partial",
+      "expected": "保留现有文档里设定的图片路径和复制规则。",
+      "rune_implementation": "支持 YAML 中的本地图片根目录与复制目标。",
+      "verification": [
+        "app::tests::front_matter_copy_images_to_overrides_global_image_folder",
+        "app::tests::yaml_root_url_resolves_existing_images_and_inserts_root_relative_markdown"
+      ],
+      "next_action": "扩充复杂 YAML 语法测试。"
+    },
+    {
+      "id": "PAR-011",
+      "area": "extended-inline",
+      "title": "扩展语法",
+      "priority": "P1",
+      "status": "partial",
+      "expected": "高亮、目录和链接在预览和导出中保持含义。",
+      "rune_implementation": "解析时保留源文档字节位置，按偏好渲染扩展。",
+      "verification": [
+        "app::startup_tests::markdown_highlight_preference_hides_delimiters_preserves_source_and_exports",
+        "app::startup_tests::toc_export_has_current_document_anchors_and_hides_metadata"
+      ],
+      "next_action": "复杂内联标记仍会使用源码编辑。"
+    },
+    {
+      "id": "PAR-012",
+      "area": "export",
+      "title": "HTML 和 PDF",
+      "priority": "P1",
+      "status": "partial",
+      "expected": "保留本地图片、数学公式与图表。",
+      "rune_implementation": "HTML 嵌入资源，PDF 使用本地打印引擎。",
+      "verification": [
+        "app::tests::exporting_current_document_writes_standalone_html_without_dirtying",
+        "export::tests::mermaid_export_embeds_static_svg_and_preserves_unsupported_source"
+      ],
+      "next_action": "核对不同纸张、字体和分页。"
+    },
+    {
+      "id": "PAR-013",
+      "area": "printing",
+      "title": "打印",
+      "priority": "P2",
+      "status": "partial",
+      "expected": "预览并选择纸张和页边距。",
+      "rune_implementation": "配置导出纸张，使用 PDF 阅读器打开预览。",
+      "verification": [
+        "tests/headless/settings-export.json"
+      ],
+      "next_action": "系统打印对话框及实际打印尚待验证。"
+    },
+    {
+      "id": "PAR-014",
+      "area": "file-menu",
+      "title": "文件操作",
+      "priority": "P2",
+      "status": "partial",
+      "expected": "文件打开、另存、移动和恢复后保留其他修改。",
+      "rune_implementation": "支持最近关闭记录、工作区和文件属性。",
+      "verification": [
+        "app::startup_tests::reopen_closed_file_shortcut_restores_named_file_without_discarding_other_edits",
+        "tests/headless/context-menu-rename-e2e.json",
+        "tests/headless/context-menu-properties.json"
+      ],
+      "next_action": "继续验证各桌面平台的原生交互。"
+    },
+    {
+      "id": "PAR-015",
+      "area": "export",
+      "title": "图片上传",
+      "priority": "P3",
+      "status": "open",
+      "expected": "用户自行选择远程存储。",
+      "rune_implementation": "当前图片处理仅使用本地路径。",
+      "verification": [],
+      "next_action": "评估显式授权和存储服务配置。"
+    },
+    {
+      "id": "PAR-016",
+      "area": "verification",
+      "title": "可复现验证",
+      "priority": "P1",
+      "status": "implemented",
+      "expected": "公开示例不依赖个人目录。",
+      "rune_implementation": "调试程序从隔离的工作区副本回放事件，记录界面元素和截图。",
+      "verification": [
+        "tests/headless/context-menu-rename-e2e.json",
+        "tests/headless/insert-image-e2e.json"
+      ],
+      "next_action": ""
+    },
+    {
+      "id": "PAR-027",
+      "area": "menus",
+      "title": "桌面菜单",
+      "priority": "P0",
+      "status": "partial",
+      "expected": "七组菜单的操作使用真实命令，帮助链接指向本项目。",
+      "rune_implementation": "已验证离线文档和线上链接、菜单操作及五套配色。",
+      "verification": [
+        "app::startup_tests::all_menu_panels_are_distinct_and_file_actions_are_real",
+        "app::startup_tests::help_menu_uses_project_links_and_local_guides",
+        "app::startup_tests::all_five_theme_menu_entries_apply_distinct_palettes_and_persist"
+      ],
+      "next_action": "macOS 原生菜单需要在对应平台验证。"
+    },
+    {
+      "id": "PAR-028",
+      "area": "sidebar",
+      "title": "侧栏滚轮查找",
+      "priority": "P1",
+      "status": "implemented",
+      "expected": "在文件或大纲顶部向上滚动显示查找，向下滚动恢复原页签。",
+      "rune_implementation": "大纲按标题筛选，正文查找词独立。长列表先滚到顶部，忽略惯性、修饰键与遮罩。",
+      "verification": [
+        "app::startup_tests::sidebar_wheel_searches_the_selected_outline_and_restores_all_headings",
+        "app::startup_tests::sidebar_wheel_also_works_over_empty_outline_and_find_field",
+        "app::startup_tests::sidebar_wheel_ignores_modifiers_momentum_overlays_and_editor_replace",
+        "app::startup_tests::sidebar_wheel_down_dismisses_find_and_restores_blank_page_focus",
+        "app::startup_tests::sidebar_wheel_respects_long_lists_and_switching_to_an_empty_outline",
+        "tests/headless/sidebar-files-find.json",
+        "tests/headless/sidebar-files-dismiss.json",
+        "tests/headless/sidebar-outline-find.json",
+        "tests/headless/sidebar-outline-dismiss.json"
+      ],
+      "next_action": "",
+      "evidence": [
+        "docs/EVIDENCE.md",
+        "docs/images/outline-filter-v65.png",
+        "docs/images/outline-restored-v65.png",
+        "docs/images/files-find-v65.png"
+      ]
+    }
+  ]
+}

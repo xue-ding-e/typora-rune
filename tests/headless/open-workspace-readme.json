@@ -1,0 +1,4 @@
+[
+  { "t": 0.2, "type": "key", "name": "o", "cmd": true, "shift": true },
+  { "t": 0.6, "type": "file-dialog", "path": "fixtures/workspace-demo" }
+]

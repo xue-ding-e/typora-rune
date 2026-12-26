@@ -1,0 +1,4 @@
+[
+  { "t": 0.2, "type": "drag", "key": "sidebar-resizer", "dx": 120, "dy": 0, "dur": 0.4 },
+  { "t": 0.8, "type": "move", "x": 1800, "y": 600 }
+]

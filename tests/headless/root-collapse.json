@@ -1,0 +1,4 @@
+[
+  { "t": 0.2, "type": "tap", "key": "workspace-root" },
+  { "t": 0.7, "type": "move", "x": 1500, "y": 800 }
+]

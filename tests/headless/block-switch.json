@@ -1,0 +1,4 @@
+[
+  { "t": 0.2, "type": "tap", "key": "block-5" },
+  { "t": 0.5, "type": "type", "text": " // inline block edit" }
+]
