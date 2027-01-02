@@ -149,7 +149,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .grow(1.0)
         .min_h(0.0)
         .fill(t.editor_bg);
-    if s.sidebar_open {
+    if s.sidebar_visible() {
         main = main.child(sidebar(s, &t, spy, height - top_bar));
     }
     main = main.child(editor(s, &t, width));
@@ -169,10 +169,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 }));
         }
     }
-    if s.sidebar_open {
+    if s.sidebar_visible() {
         root = root.child(sidebar_resizer(s, &t, height, top_bar));
     }
-    if s.sidebar_open && s.sidebar_menu_open {
+    if s.sidebar_visible() && s.sidebar_menu_open {
         root = root.child(sidebar_menu(s, &t, height));
     }
     #[cfg(not(target_os = "macos"))]

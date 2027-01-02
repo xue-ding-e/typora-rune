@@ -12,6 +12,7 @@ cargo check --locked --all-targets --all-features
 cargo test --locked
 cargo test --locked -- rune_ mermaid_export
 cargo test --locked interaction::
+cargo test --locked interaction::document::
 cargo test --locked sidebar_
 cargo test --locked help_menu_uses_project_links_and_local_guides
 ```
@@ -30,6 +31,7 @@ python scripts/headless_e2e.py --matrix
 
 ```sh
 python scripts/headless_e2e.py rune-markdown profile-night-draft blank-menu-escape
+python scripts/headless_e2e.py page-italic page-source page-return page-select-all page-margin page-tooltip
 python scripts/headless_e2e.py menu-hover-forward menu-hover-reverse menu-submenu-blur blank-menu-blur
 python scripts/headless_e2e.py theme-github-default theme-night-file profile-night-existing profile-night-draft
 python scripts/headless_e2e.py tree-nested-reveal tree-nested-create compact-replace compact-export
@@ -40,9 +42,19 @@ python scripts/headless_e2e.py sidebar-files-find sidebar-files-dismiss sidebar-
 
 `rune-markdown` 在临时指南中写入中文、单/双波浪线、紧跟正文的表格与 `<BR />`。它使用 `--rune-scene=guide`，并在 `--` 后追加易混淆的参数。结果必须包含正确标题、独立段落和已换行的单元格。回放工具直接读取调试程序生成的树，同时验证视口、缩放和 PNG 文件。
 
-普通场景使用 2115 × 1225 的逻辑视口，`compact-` 场景在 860 × 560、125% 缩放下运行。可用 `HEADLESS_WIDTH`、`HEADLESS_HEIGHT`、`HEADLESS_SCALE` 和 `HEADLESS_AT` 调整。固定坐标脚本依赖对应的基准视口。脚本结束后检查焦点、可交互的控件、颜色或写盘内容。新脚本需要在 `verify` 中提供结果断言，否则运行失败。
+普通场景使用 2115 × 1225 的逻辑视口，`compact-` 场景在 860 × 560、125% 缩放下运行。上述视口可用 `HEADLESS_WIDTH`、`HEADLESS_HEIGHT`、`HEADLESS_SCALE` 调整。`page-` 默认固定在 610 × 1030、125% 的窄视口，便于左右对照。用 `HEADLESS_AT` 可指定截图时间。固定坐标脚本依赖对应的基准视口。脚本结束后检查焦点、可交互的控件、颜色或写盘内容。新脚本需要在 `verify` 中提供结果断言，否则运行失败。
 
-`--matrix` 使用固定的 1040 × 790 逻辑视口，在 125%、150%、200% 缩放下分别回放 `SCALE_CASES` 中的 32 个场景，覆盖菜单切换、失焦、选区、主题恢复、嵌套目录、查找替换和 Markdown 排版。每档的 PNG、元素树和日志分别保存在 `headless-e2e/scale-1.25`、`scale-1.5` 和 `scale-2`。
+`--matrix` 使用固定的 1040 × 790 逻辑视口，在 125%、150%、200% 缩放下分别回放 `SCALE_CASES` 中的 38 个场景，覆盖菜单切换、失焦、选区、主题恢复、嵌套目录、查找替换、Markdown 排版与空行编辑。每档的 PNG、元素树和日志分别保存在 `headless-e2e/scale-1.25`、`scale-1.5` 和 `scale-2`。
+
+## 编辑器复测
+
+用 Python 表达式 `"\n" * 4 + "asdasdd" + "\n" * 10 + "asd" + "\n" * 4 + "asd" + "\n" * 8` 生成 27 行原文。回放工具会在临时目录生成这个样例，不需要编辑个人文档。
+
+1. 在两段之间点击空白行，连续回车，上移后输入带首尾空格的中文。按 Esc，保存并重新打开。核对原文件的换行数量、空格和正文，不能只数渲染出的段落。
+2. 在第 19 行的第二个 `asd` 末尾按 Ctrl+I，检查光标收拢到 `*asd*` 末尾，前一处同名文字不变。按 Enter 再输入，确认没有覆盖原词。显式反向拖选后，按快捷键应保留用户的选区。
+3. 在普通段落按 Ctrl+A 覆盖全文，再撤销。只想测试当前行时用 Home、Shift+End 选择，避免把全文快捷键当成段落选择。
+4. 打开侧栏再切换到源码，确认侧栏收起，首行、当前行、第 10、20 行和末行有行号。按 Ctrl+I 或 Ctrl+B，原文、光标、脏标记和历史保持不变。按 Ctrl+A 可以全选。退出后核对侧栏原页签、选区和继续输入的位置。
+5. 复测标题与段落间的多行空白、窄窗口的长行折行、CRLF、文档末尾滚动。点击正文左右边距退出编辑，回到正文另一段时应按实际点击位置插入。悬停底部的侧栏与源码按钮核对提示，切出窗口后提示消失。
 
 ## 桌面验证
 

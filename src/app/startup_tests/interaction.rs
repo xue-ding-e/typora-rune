@@ -3,6 +3,8 @@
 use super::*;
 use rune::{Ime, Key, KeyEvent, Mods, Runtime};
 
+mod document;
+
 fn frame(rt: &mut Runtime<State>) {
     rt.frame(1.0 / 60.0);
     rt.settle_all();

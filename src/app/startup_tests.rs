@@ -618,11 +618,11 @@ fn window_deactivation_dismisses_menu_and_preserves_document() {
 fn paragraph_list_keys_and_heading_keys_do_not_conflict_with_zoom() {
     let mut rt = desktop(1.0);
     rt.update(|s, tx| {
-        s.view_mode = ViewMode::Source;
+        s.writing_doc = Some(s.doc().id);
         s.doc_mut().text.text = "你好 world".into();
         s.doc_mut().text.anchor = 0;
         s.doc_mut().text.focus = 0;
-        tx.focus_when_shown("source-editor", false);
+        tx.focus_when_shown("writing-editor", false);
     });
     rt.frame(1.0 / 60.0);
     let mut mods = rune::Mods::default();

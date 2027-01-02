@@ -1,5 +1,26 @@
 # Typora Rune 验证记录
 
+## v68 · 编辑与选区
+
+2027-01-02 复测，使用 Rust 1.99.1 和 [Rune a100aaa3ecca](https://github.com/anomalyco/rune/commit/a100aaa3eccaf52a2f2d80e982a08c2139c0252d)。这次修改应用的编辑和显示逻辑，框架版本保持不变。
+
+| [普通模式](images/live-v68.png) | [源码模式](images/source-v68.png) |
+| --- | --- |
+| 第 19 行按 Ctrl+I，保留插入光标，显示当前斜体标记 | 同一位置显示星号与行高亮，临时收起侧栏 |
+
+样例为 27 行，文字位于第 5、15、19 行。第 15、19 行的内容相同。v67 在预览中把三个段落挤到顶部，点击原先的空行后没有输入焦点。普通模式修复后能在空白行输入、跨段移动、保留首尾空行、复制、保存并重开。详见[复测方法](TESTING.md)。
+
+| 检查 | 本轮结果 |
+| --- | --- |
+| Windows x64 MSVC | 295 项 Rust 测试通过，默认与全特性检查通过，正式程序报告 v68 |
+| Linux x64，Debian Bookworm 容器 | 296 项 Rust 测试通过，全特性检查、正式构建与 HTML 导出通过 |
+| 调试程序进程回放 | Windows 与 Linux 各 144 项通过。每个平台另按 125%、150%、200% 各跑 38 项，合计各 114 次缩放复测 |
+| Windows 正式程序原生窗口 | 125% 缩放，独立资料目录。向测试进程投递点击、两次回车、上移、中文字符和页边点击，再通过文件菜单保存。草稿和保存文件与预期字节一致，关闭退出码为 0 |
+| 导出 | Windows 正式程序分别用浅色和 Night 导出欢迎页、图表与数学公式、Markdown 指南共 6 份 HTML 和 6 份 PDF。核对表格、SVG、MathML、中文提取与页边背景 |
+| 交叉构建 | Windows GNU x64 通过 PE 架构、GUI 子系统、依赖检查和本机版本检查。macOS ARM64 仅做 `cargo check --all-targets`，仍有未使用导入和代码警告 |
+
+自动回放中的对话框使用脚本应答。未实测 macOS 原生窗口、Linux 物理桌面、不同输入法的候选窗或多屏切换。Windows 原生测试使用专门启动的临时窗口，不读取个人文档。
+
 ## v67 · Rune 升级
 
 2026-12-27 使用 Rust 1.99.1，将 [Rune 旧提交](https://github.com/anomalyco/rune/commit/5829e585e00e5fc57e385350ac45af458e11abe5) 升级到 [a100aaa3ecca](https://github.com/anomalyco/rune/commit/a100aaa3eccaf52a2f2d80e982a08c2139c0252d)。版本选取、适配原因及复现方法见[升级记录](RUNE_UPGRADE.md)。

@@ -19,7 +19,7 @@ impl State {
     }
 
     /// Expand a collapsed selection in the same coordinate space as its text.
-    fn word_range(text: &str, range: Range<usize>) -> Range<usize> {
+    pub(super) fn word_range(text: &str, range: Range<usize>) -> Range<usize> {
         if !range.is_empty() || text.get(range.clone()).is_none() {
             return range;
         }
@@ -226,9 +226,22 @@ impl State {
     /// Apply formatting in place, retaining the current editor and view mode.
     pub fn apply_format(&mut self, action: FormatAction, tx: &mut Tx) -> bool {
         if self.read_only || matches!(action, FormatAction::Highlight) && !self.markdown_highlight { return false; }
-        // The first blank page uses a direct buffer until the first semantic
-        // command. Promote plain typed text to the same rich paragraph model
-        // before formatting, so Ctrl+I/B/K never expose Markdown delimiters.
+        if self.uses_writing_field() && self.doc().text.text.is_empty()
+            && matches!(action, FormatAction::Italic | FormatAction::Bold | FormatAction::Underline
+                | FormatAction::Strikethrough | FormatAction::InlineCode)
+        {
+            self.activate_empty_paragraph(0, tx);
+            self.observe_history();
+        }
+        // For a continuous page keep one caret and one document across all
+        // lines. The field paints emphasis without losing source positions.
+        if self.view_mode == ViewMode::Live && self.editing_block.is_none()
+            && self.writing_doc == Some(self.doc().id) && self.doc().text.text.contains('\n')
+            && matches!(action, FormatAction::Italic | FormatAction::Bold)
+        {
+            return self.toggle_page_emphasis(action, tx);
+        }
+        // A single typed paragraph can be promoted to the rich editor.
         if self.view_mode == ViewMode::Live && self.editing_block.is_none()
             && self.writing_doc == Some(self.doc().id)
             && matches!(action, FormatAction::Bold | FormatAction::Italic | FormatAction::Underline | FormatAction::Strikethrough | FormatAction::InlineCode | FormatAction::Link | FormatAction::ClearFormat)
@@ -289,6 +302,7 @@ impl State {
             if let Some(mark) = mark {
                 let edit = &mut self.block_visual;
                 let (a, b) = edit.range();
+                let mut implicit_word = false;
                 if a == b {
                     let range = edit.marks().iter()
                         .find(|m| m.mark == mark && m.start <= a && a <= m.end)
@@ -296,9 +310,13 @@ impl State {
                         .unwrap_or_else(|| Self::word_range(&edit.text, a..b));
                     if !range.is_empty() {
                         edit.set_selection(range.start, range.end);
+                        implicit_word = true;
                     }
                 }
                 edit.toggle_mark(mark);
+                // Word expansion is a temporary formatting target. Enter or
+                // the next IME commit must not replace that word.
+                if implicit_word { edit.set_selection(a, a); }
                 self.status = action.label().into();
                 self.settle_format_history(undo_depth, redo_before, observed_before, true);
                 return true;

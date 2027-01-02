@@ -47,7 +47,7 @@ impl State {
         self.editing_block = Some(idx);
         self.view_mode = ViewMode::Live;
         self.active_heading = None;
-        self.status = "编辑当前块 · Ctrl+Enter 完成 · Esc 退出编辑".into();
+        self.status.clear();
         true
     }
 
@@ -58,6 +58,7 @@ impl State {
         self.block_visual = TextEdit::new("").rich();
         self.editing_block = Some(index);
         self.block_range = Some(at..at);
+        self.blank_column = 0;
         self.view_mode = ViewMode::Live;
         self.writing_doc = None;
         tx.focus_when_shown("block-editor", false);
@@ -89,10 +90,23 @@ impl State {
             return;
         }
         let (a, b) = (self.doc().text.anchor, self.doc().text.focus);
+        if self.uses_writing_field() && !self.doc().text.text.is_empty() {
+            self.writing_doc = Some(self.doc().id);
+            tx.focus_when_shown("writing-editor", false);
+            return;
+        }
         let Some((idx, range)) = self.blocks().into_iter().enumerate()
             .find(|(_, r)| r.start <= a.min(b) && a.max(b) <= r.end)
         else {
-            self.focus_empty_page(tx);
+            if a != b {
+                self.focus_page(a, b, tx);
+            } else if self.doc().text.text.get(..a).is_some()
+                && !self.doc().text.text.is_empty()
+            {
+                self.activate_empty_paragraph(a, tx);
+            } else {
+                self.focus_empty_page(tx);
+            }
             return;
         };
         if self.activate_block(idx) {
@@ -153,8 +167,22 @@ impl State {
     /// marks into two independently serializable Markdown paragraphs.
     pub fn split_live_paragraph(&mut self, tx: &mut Tx) -> bool {
         if self.read_only || self.view_mode != ViewMode::Live { return false; }
-        if self.editing_block.is_none() && (self.writing_doc == Some(self.doc().id) || self.doc().text.text.is_empty()) {
+        if self.uses_writing_field() {
             if self.doc().text.preedit().is_some() { return false; }
+            // Authored empty rows have no AST block. Keep the full input
+            // mounted so every further Enter advances the actual caret.
+            if self.doc().text.text.is_empty() || self.doc().text.text.contains('\n') {
+                let newline = if self.doc().text.text.contains("\r\n") { "\r\n" } else { "\n" };
+                self.writing_doc = Some(self.doc().id);
+                self.push_undo_checkpoint();
+                self.doc_mut().text.insert(newline);
+                self.doc_mut().dirty = true;
+                self.observe_history();
+                self.autosave_active_draft();
+                self.sync_title(tx);
+                tx.set_document_edited(true);
+                return true;
+            }
             let range = self.selection_range();
             if let Some((index, block)) = self.blocks().into_iter().enumerate().find(|(_, block)| block.start <= range.start && range.end <= block.end) {
                 let source = &self.doc().text.text[block.clone()];
@@ -162,8 +190,6 @@ impl State {
                 let (anchor, focus) = (self.doc().text.anchor - block.start, self.doc().text.focus - block.start);
                 self.start_block(index, tx);
                 self.block_visual.set_selection(anchor, focus);
-            } else if self.doc().text.text.is_empty() {
-                self.activate_empty_paragraph(0, tx);
             } else { return false; }
         }
         if !self.active_block_is_rich() || self.block_visual.preedit().is_some() { return false; }
@@ -188,7 +214,8 @@ impl State {
         let left = fragment(0, a);
         let right = fragment(b, edit.text.len());
         let newline = if self.doc().text.text.contains("\r\n") { "\r\n" } else { "\n" };
-        let separator = newline.repeat(2);
+        // A blank source row already has a separator on either side.
+        let separator = newline.repeat(if range.is_empty() && edit.text.is_empty() { 1 } else { 2 });
         let right_at = range.start + left.len() + separator.len();
         let replacement = format!("{left}{separator}{right}");
         self.push_undo_checkpoint();
@@ -197,7 +224,10 @@ impl State {
         self.doc_mut().dirty = true;
         self.editing_block = None;
         self.block_range = None;
-        if right.is_empty() {
+        if right.is_empty() && self.uses_writing_field() {
+            self.writing_doc = Some(self.doc().id);
+            tx.focus_when_shown("writing-editor", false);
+        } else if right.is_empty() {
             self.activate_empty_paragraph(right_at, tx);
         } else if let Some(index) = self.blocks().iter().position(|r| r.start == right_at) {
             self.activate_block(index);
@@ -278,11 +308,7 @@ impl State {
         if changed {
             self.record_history_change();
         }
-        self.status = if changed {
-            "已完成当前块编辑 · 点击其他段落继续".into()
-        } else {
-            "已退出当前块编辑".into()
-        };
+        self.status.clear();
         self.sync_title(tx);
         let dirty = self.doc().dirty;
         tx.set_document_edited(dirty);
@@ -299,44 +325,141 @@ impl State {
         }
     }
 
-    /// Resolve the actual rendered block and text position, rather than
-    /// estimating source line numbers from the pointer's vertical coordinate.
+    /// Resolve the rendered leaf with Rune's shaped, scrolled text layout.
     pub fn enter_live_edit_at(&mut self, x: f32, y: f32, tx: &mut Tx) {
-        tx.text_at_in("typora-markdown", x, y, false, |s: &mut State, hit, tx| {
-            if s.read_only { return; }
+        tx.text_at_in("typora-markdown", x, y, true, move |s: &mut State, hit, tx| {
             let Some(hit) = hit else { return; };
-            let Some(key) = hit.path().split("/typora-markdown/").nth(1).and_then(|p| p.split('/').next()) else { return; };
-            let blocks = s.blocks();
-            let idx = if let Some(index) = key.strip_prefix("edit-block-").and_then(|k| k.parse::<usize>().ok()) {
-                index
-            } else if let Some(index) = key.strip_prefix("heading-").and_then(|k| k.parse::<usize>().ok()) {
-                let Some(heading) = s.outline().get(index).cloned() else { return; };
-                let Some(index) = blocks.iter().position(|r| r.start == heading.offset) else { return; };
-                index
-            } else { return; };
-            let Some(range) = blocks.get(idx).cloned() else { return; };
-            let source = s.doc().text.text[range].to_owned();
-            s.start_block(idx, tx);
-            if s.editing_block != Some(idx) { return; }
-            if s.active_block_is_rich() {
-                let mut caret = hit.offset().min(s.block_visual.text.len());
-                while !s.block_visual.text.is_char_boundary(caret) { caret -= 1; }
-                s.block_visual.set_selection(caret, caret);
-            } else {
-                // Map a simple rendered leaf to source only when the block
-                // has one visible text run. Complex tables/lists keep their
-                // existing caret behaviour until they have rich editors.
-                let rendered = rune_kit::markdown::Rendered::new_with_transform(&source, s.markdown_dialect(), &crate::markdown::extensions::transform_with_highlight(&source, false, s.markdown_highlight));
-                let texts: Vec<_> = rendered.texts().collect();
-                if let [visible] = texts.as_slice() {
-                    let mut caret = hit.offset().min(visible.len());
-                    while !visible.is_char_boundary(caret) { caret -= 1; }
-                    let source_caret = if caret == 0 { 0 } else { rendered.source_ranges(&source, 0, 0..caret).last().map_or(source.len(), |r| r.end) };
-                    s.block_edit.set_selection(source_caret, source_caret);
+            let Some(index) = s.rendered_block_index(hit.path()) else { return; };
+            let [left, top, width, height] = hit.rect();
+            if (top..top + height).contains(&y) {
+                if (left..left + width).contains(&x) {
+                    s.activate_rendered_range(index, hit.offset(), hit.offset(), tx);
                 }
+                return;
             }
-            s.observe_history();
+            // The normal inter-paragraph margin has no text node. Resolve it
+            // to an actual blank line only, never to page padding or a glyph
+            // somewhere else in the nearest block.
+            let next = if y < top { index } else { index + 1 };
+            if next == 0 { return; }
+            let blocks = s.blocks();
+            let Some(pair) = blocks.get(next - 1..=next) else { return; };
+            let start = pair[0].end;
+            let gap = &s.doc().text.text[start..pair[1].start];
+            if let Some(first) = gap.find('\n') && gap[first + 1..].contains('\n') {
+                s.edit_blank_line(start + first + 1, tx);
+            }
         });
+    }
+
+    pub fn edit_rendered_block_at(&mut self, index: usize, x: f32, y: f32, tx: &mut Tx) {
+        tx.text_at_in(format!("block-md-{index}"), x, y, false, move |s: &mut State, hit, tx| {
+            if let Some(hit) = hit {
+                s.activate_rendered_range(index, hit.offset(), hit.offset(), tx);
+            }
+        });
+    }
+
+    pub(super) fn rendered_block_index(&self, path: &str) -> Option<usize> {
+        if let Some((_, suffix)) = path.split_once("/block-md-") {
+            return suffix.split('/').next()?.parse().ok();
+        }
+        let key = path.split_once("/typora-markdown/")?.1.split('/').next()?;
+        if let Some(idx) = key.strip_prefix("edit-block-") {
+            return idx.parse().ok();
+        }
+        let index = key.strip_prefix("heading-")?.parse::<usize>().ok()?;
+        let offset = self.outline().get(index)?.offset;
+        self.blocks().iter().position(|r| r.start == offset)
+    }
+
+    /// Resolve shape offsets against the original node. The previous editor
+    /// may create or remove blocks on commit, so carry a byte position across
+    /// the reparse instead of reusing the old ordinal.
+    fn activate_rendered_range(&mut self, index: usize, anchor: usize, focus: usize, tx: &mut Tx) {
+        if self.read_only || self.has_blocking_overlay() || self.view_mode != ViewMode::Live { return; }
+        let Some(target) = self.blocks().get(index).cloned() else { return; };
+        let mut start = target.start;
+        if let Some(active) = self.block_range.clone() {
+            let before = self.doc().text.text.len();
+            self.commit_block();
+            if start > active.start {
+                start = self.doc().text.text.len().saturating_sub(before - start);
+            }
+        }
+        let Some((idx, range)) = self.blocks().into_iter().enumerate()
+            .find(|(_, r)| r.start <= start && start <= r.end) else { return; };
+        let source = self.doc().text.text[range.clone()].to_owned();
+        self.start_block(idx, tx);
+        if self.editing_block != Some(idx) { return; }
+        let base = start - range.start;
+        if self.active_block_is_rich() {
+            let text = &self.block_visual.text;
+            let position = |byte: usize| text.floor_char_boundary((base + byte).min(text.len()));
+            self.block_visual.set_selection(position(anchor), position(focus));
+        } else {
+            // A single visible leaf maps unambiguously to source. For complex
+            // tables and lists retain the original editor's safe fallback.
+            let rendered = rune_kit::markdown::Rendered::new_with_transform(
+                &source, self.markdown_dialect(),
+                &crate::markdown::extensions::transform_with_highlight(&source, range.start == 0, self.markdown_highlight),
+            );
+            let texts: Vec<_> = rendered.texts().collect();
+            if let [visible] = texts.as_slice() {
+                let position = |byte: usize| {
+                    let byte = visible.floor_char_boundary((base + byte).min(visible.len()));
+                    if byte == 0 {
+                        rendered.source_ranges(&source, 0, 0..visible.len()).first().map_or(0, |r| r.start)
+                    } else {
+                        rendered.source_ranges(&source, 0, 0..byte).last().map_or(source.len(), |r| r.end)
+                    }
+                };
+                self.block_edit.set_selection(position(anchor), position(focus));
+            }
+        }
+        self.observe_history();
+    }
+
+    pub(super) fn activate_drag_selection(&mut self, selection: &rune::TextSelection, tx: &mut Tx) -> bool {
+        if self.read_only || self.has_blocking_overlay() || self.find_bar_open { return false; }
+        let mut nodes = selection.texts().iter().filter(|n| n.is_selected());
+        let Some(node) = nodes.next() else { return false; };
+        let Some(index) = self.rendered_block_index(node.path()) else { return false; };
+        let Some(range) = self.blocks().get(index).cloned() else { return false; };
+        let raw = &self.doc().text.text[range];
+        if block_kind(raw) != BlockKind::Paragraph || !can_edit_as_rich(raw) { return false; }
+        let edit = markdown_to_rich_edit(raw);
+        if edit.text.len() != node.len() || edit.text.get(node.range()) != Some(node.text()) {
+            return false;
+        }
+        if let Some(last) = nodes.next_back() {
+            // A range across paragraphs belongs to the document. Project
+            // both endpoints independently, never search repeated words.
+            if self.editing_block.is_some() { return false; }
+            let Some(last_idx) = self.rendered_block_index(last.path()) else { return false; };
+            let blocks = self.blocks();
+            let Some(tail) = blocks.get(last_idx) else { return false; };
+            let last_raw = &self.doc().text.text[tail.clone()];
+            if last_idx <= index || block_kind(last_raw) != BlockKind::Paragraph
+                || !can_edit_as_rich(last_raw) { return false; }
+            let mut end_edit = markdown_to_rich_edit(last_raw);
+            if end_edit.text.len() != last.len() || end_edit.text.get(last.range()) != Some(last.text()) {
+                return false;
+            }
+            let mut start_edit = edit;
+            start_edit.set_selection(node.range().start, node.range().end);
+            end_edit.set_selection(last.range().start, last.range().end);
+            let project = crate::markdown::blocks::markdown_from_rich_edit_with_selection;
+            let start = blocks[index].start + if node.range().start == 0 { 0 } else { project(&start_edit).1 };
+            let end = if last.range().end == last.len() { tail.end } else { tail.start + project(&end_edit).2 };
+            let (a, b) = if selection.backward() { (end, start) } else { (start, end) };
+            self.focus_page(a, b, tx);
+            return true;
+        }
+        let r = node.range();
+        let (a, b) = if selection.backward() { (r.end, r.start) } else { (r.start, r.end) };
+        self.activate_rendered_range(index, a, b, tx);
+        true
     }
 }
 

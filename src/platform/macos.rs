@@ -70,7 +70,17 @@ fn item(
     accel: &str,
     action: fn(&mut State, &mut Tx),
 ) -> MenuItem<State> {
-    let item = MenuItem::new(title, action).id(id).menu(menu);
+    // AppKit can dispatch a menu equivalent before the focused field sees
+    // the key. Apply the same mode boundary as the editor's key handler.
+    let item = if matches!(menu, "Format" | "Paragraph") {
+        MenuItem::with_action(title, move |s: &mut State, tx| {
+            if s.view_mode == crate::app::ViewMode::Live && !s.read_only {
+                action(s, tx);
+            }
+        })
+    } else {
+        MenuItem::new(title, action)
+    }.id(id).menu(menu);
     if accel.is_empty() {
         item
     } else {

@@ -357,6 +357,8 @@ fn menu_entries(s: &State, t: &Theme, idx: usize) -> Vec<MenuEntry> {
     let mut items = Vec::new();
     // Rune needs the item keys to route keyboard focus before opening a
     // menu. Only the visible panel needs a scan of the document or disk.
+    let live = s.view_mode == ViewMode::Live;
+    let format_enabled = live && !s.read_only;
     let open = s.menu == Some(idx);
     match idx {
         0 => {
@@ -452,38 +454,38 @@ fn menu_entries(s: &State, t: &Theme, idx: usize) -> Vec<MenuEntry> {
                 items.push(MenuEntry::item(MenuItem::new(label)
                     .shortcut(format!("Ctrl+{level}"))
                     .checked(heading == Some(level))
-                    .disabled(s.read_only)
+                    .disabled(!format_enabled)
                     .on_select_tx(move |s: &mut State, tx| {
                         s.dismiss_transient_menus();
                         s.apply_format(FormatAction::Heading(level), tx);
                     })));
             }
             items.push(menu_separator(t));
-            items.push(MenuEntry::item(MenuItem::new("段落").shortcut("Ctrl+0").checked(heading == Some(0)).disabled(s.read_only)
+            items.push(MenuEntry::item(MenuItem::new("段落").shortcut("Ctrl+0").checked(heading == Some(0)).disabled(!format_enabled)
                 .on_select_tx(|s: &mut State, tx| { s.dismiss_transient_menus(); s.apply_format(FormatAction::Paragraph, tx); })));
             items.push(menu_separator(t));
-            items.push(menu_row(t, "提升标题级别", "Ctrl+=", !s.read_only, |s, tx| {
+            items.push(menu_row(t, "提升标题级别", "Ctrl+=", format_enabled, |s, tx| {
                 s.apply_format(FormatAction::IncreaseHeading, tx);
             }));
-            items.push(menu_row(t, "降低标题级别", "Ctrl+-", !s.read_only, |s, tx| {
+            items.push(menu_row(t, "降低标题级别", "Ctrl+-", format_enabled, |s, tx| {
                 s.apply_format(FormatAction::DecreaseHeading, tx);
             }));
             items.push(menu_separator(t));
             items.push(submenu_row(s, t, "表格", "table", !s.read_only));
-            items.push(menu_row(t, "公式块", "Ctrl+Shift+M", !s.read_only, |s, tx| { s.apply_format(FormatAction::MathBlock, tx); }));
-            items.push(menu_row(t, "代码块", "Ctrl+Shift+K", !s.read_only, |s, tx| { s.apply_format(FormatAction::CodeBlock, tx); }));
+            items.push(menu_row(t, "公式块", "Ctrl+Shift+M", format_enabled, |s, tx| { s.apply_format(FormatAction::MathBlock, tx); }));
+            items.push(menu_row(t, "代码块", "Ctrl+Shift+K", format_enabled, |s, tx| { s.apply_format(FormatAction::CodeBlock, tx); }));
             items.push(submenu_row(s, t, "代码工具", "code-tools", open && s.has_code_at_caret()));
             items.push(submenu_row(s, t, "警告框", "alerts", !s.read_only));
             items.push(menu_separator(t));
-            items.push(menu_row(t, "引用", "Ctrl+Shift+Q", !s.read_only, |s, tx| { s.apply_format(FormatAction::Quote, tx); }));
+            items.push(menu_row(t, "引用", "Ctrl+Shift+Q", format_enabled, |s, tx| { s.apply_format(FormatAction::Quote, tx); }));
             items.push(menu_separator(t));
-            items.push(menu_row(t, "有序列表", "Ctrl+Shift+[", !s.read_only, |s, tx| {
+            items.push(menu_row(t, "有序列表", "Ctrl+Shift+[", format_enabled, |s, tx| {
                 s.apply_format(FormatAction::NumberedList, tx);
             }));
-            items.push(menu_row(t, "无序列表", "Ctrl+Shift+]", !s.read_only, |s, tx| {
+            items.push(menu_row(t, "无序列表", "Ctrl+Shift+]", format_enabled, |s, tx| {
                 s.apply_format(FormatAction::BulletList, tx);
             }));
-            items.push(menu_row(t, "任务列表", "Ctrl+Shift+X", !s.read_only, |s, tx| {
+            items.push(menu_row(t, "任务列表", "Ctrl+Shift+X", format_enabled, |s, tx| {
                 s.apply_format(FormatAction::TaskList, tx);
             }));
             items.push(submenu_row(s, t, "任务状态", "task", open && s.task_at_caret()));
@@ -502,52 +504,48 @@ fn menu_entries(s: &State, t: &Theme, idx: usize) -> Vec<MenuEntry> {
             items.push(menu_row(t, "YAML Front Matter", "", !s.read_only, |s, tx| { s.insert_front_matter(tx); }));
         }
         3 => {
-            items.push(menu_row(t, "加粗", "Ctrl+B", !s.read_only, |s, tx| {
+            items.push(menu_row(t, "加粗", "Ctrl+B", format_enabled, |s, tx| {
                 s.apply_format(FormatAction::Bold, tx);
             }));
-            items.push(menu_row(t, "斜体", "Ctrl+I", !s.read_only, |s, tx| {
+            items.push(menu_row(t, "斜体", "Ctrl+I", format_enabled, |s, tx| {
                 s.apply_format(FormatAction::Italic, tx);
             }));
-            items.push(menu_row(t, "下划线", "Ctrl+U", !s.read_only, |s, tx| {
+            items.push(menu_row(t, "下划线", "Ctrl+U", format_enabled, |s, tx| {
                 s.apply_format(FormatAction::Underline, tx);
             }));
-            items.push(menu_row(t, "代码", "Ctrl+Shift+`", !s.read_only, |s, tx| {
+            items.push(menu_row(t, "代码", "Ctrl+Shift+`", format_enabled, |s, tx| {
                 s.apply_format(FormatAction::InlineCode, tx);
             }));
             items.push(menu_separator(t));
-            items.push(menu_row(t, "删除线", "Alt+Shift+5", !s.read_only, |s, tx| {
+            items.push(menu_row(t, "删除线", "Alt+Shift+5", format_enabled, |s, tx| {
                 s.apply_format(FormatAction::Strikethrough, tx);
             }));
-            items.push(menu_row(t, "内联公式", "Ctrl+M", !s.read_only, |s, tx| {
+            items.push(menu_row(t, "内联公式", "Ctrl+M", format_enabled, |s, tx| {
                 s.apply_format(FormatAction::InlineMath, tx);
             }));
-            if s.markdown_highlight { items.push(menu_row(t, "高亮", "", !s.read_only, |s, tx| { s.apply_format(FormatAction::Highlight, tx); })); }
-            items.push(menu_row(t, "注释", "", !s.read_only, |s, tx| {
+            if s.markdown_highlight { items.push(menu_row(t, "高亮", "", format_enabled, |s, tx| { s.apply_format(FormatAction::Highlight, tx); })); }
+            items.push(menu_row(t, "注释", "", format_enabled, |s, tx| {
                 s.apply_format(FormatAction::Comment, tx);
             }));
             items.push(menu_separator(t));
-            items.push(menu_row(t, "超链接", "Ctrl+K", !s.read_only, |s, tx| {
+            items.push(menu_row(t, "超链接", "Ctrl+K", format_enabled, |s, tx| {
                 s.apply_format(FormatAction::Link, tx);
             }));
             items.push(submenu_row(s, t, "链接操作", "link", open && s.has_inline_object(false)));
             items.push(submenu_row(s, t, "图像", "image", !s.read_only || open && s.has_inline_object(true)));
             items.push(menu_separator(t));
-            items.push(menu_row(t, "清除样式", "Ctrl+\\", !s.read_only, |s, tx| {
+            items.push(menu_row(t, "清除样式", "Ctrl+\\", format_enabled, |s, tx| {
                 s.apply_format(FormatAction::ClearFormat, tx);
             }));
         }
         4 => {
-            items.push(dropdown_item(
-                t,
-                "显示 / 隐藏侧边栏",
-                "Ctrl+Shift+L",
-                |s, _| {
-                    s.toggle_sidebar();
-                },
-            ));
-            items.push(dropdown_item(t, "大纲", "Ctrl+Shift+1", |s, _| s.show_outline()));
-            items.push(dropdown_item(t, "文档列表", "Ctrl+Shift+2", |s, _| s.show_file_view(false)));
-            items.push(dropdown_item(t, "文件树", "Ctrl+Shift+3", |s, _| s.show_file_view(true)));
+            items.push(menu_row(t, "显示 / 隐藏侧边栏", "Ctrl+Shift+L", live, |s, tx| {
+                s.toggle_sidebar();
+                tx.animated();
+            }));
+            items.push(menu_row(t, "大纲", "Ctrl+Shift+1", live, |s, _| s.show_outline()));
+            items.push(menu_row(t, "文档列表", "Ctrl+Shift+2", live, |s, _| s.show_file_view(false)));
+            items.push(menu_row(t, "文件树", "Ctrl+Shift+3", live, |s, _| s.show_file_view(true)));
             items.push(dropdown_item(t, "搜索", "Ctrl+Shift+F", |s, tx| s.open_workspace_search(tx, None)));
             items.push(menu_separator(t));
             items.push(MenuEntry::item(MenuItem::new("源码模式").shortcut("Ctrl+/").checked(s.view_mode == ViewMode::Source)

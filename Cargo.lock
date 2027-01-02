@@ -1342,7 +1342,7 @@ dependencies = [
 
 [[package]]
 name = "typora-rune"
-version = "0.67.0"
+version = "0.68.0"
 dependencies = [
  "math-core",
  "regex",

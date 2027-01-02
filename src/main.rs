@@ -12,11 +12,11 @@ mod ui;
 mod export;
 
 /// Visible build label in the window title, About card and `--version`.
-pub const BUILD_LABEL: &str = "v67";
+pub const BUILD_LABEL: &str = "v68";
 pub const PROJECT_HOME: &str = env!("CARGO_PKG_HOMEPAGE");
 pub const PROJECT_ISSUES: &str = concat!(env!("CARGO_PKG_HOMEPAGE"), "/issues");
 pub const PROJECT_RELEASES: &str = concat!(env!("CARGO_PKG_HOMEPAGE"), "/releases");
-pub const WINDOW_TITLE: &str = "Typora Rune v67";
+pub const WINDOW_TITLE: &str = "Typora Rune v68";
 
 use rune::{AppSpec, CloseResponse, QuitResponse, Tx, WindowPlacement};
 use app::{ExitIntent, SidebarTab, State, ViewMode};

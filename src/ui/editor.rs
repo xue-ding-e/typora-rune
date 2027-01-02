@@ -1,5 +1,7 @@
 use super::*;
 
+mod source;
+
 fn content_width(window_width: f32, sidebar_open: bool, sidebar_width: f32, name: theme::ThemeName) -> f32 {
     let available = window_width - if sidebar_open { sidebar_width } else { 0.0 };
     let [base, medium, large] = match name {
@@ -11,12 +13,13 @@ fn content_width(window_width: f32, sidebar_open: bool, sidebar_width: f32, name
     };
     let preferred: f32 = if window_width >= 1800.0 { large }
         else if window_width >= 1400.0 { medium } else { base };
-    // The reference width includes 30 points of padding on each side.
-    (preferred.min(available) - 60.0).max(1.0)
+    let inset = if name == theme::ThemeName::Night { 28.0 } else { 30.0 };
+    (preferred.min(available) - 2.0 * inset).max(1.0)
 }
 
 pub(crate) fn editor(s: &State, t: &Theme, window_width: f32) -> El {
-    let width = content_width(window_width, s.sidebar_open, s.sidebar_width, t.name);
+    let width = content_width(window_width, s.sidebar_visible(), s.sidebar_width, t.name);
+    let top = if t.name == theme::ThemeName::Night { 26.0 } else { 36.0 };
     let mut area = col()
         .key("editor-area")
         .grow(1.0)
@@ -24,42 +27,59 @@ pub(crate) fn editor(s: &State, t: &Theme, window_width: f32) -> El {
         .min_w(0.0)
         .min_h(0.0)
         .fill(t.editor_bg);
-    if s.show_toolbar { area = area.child(format_toolbar(s, t)); }
+    if s.show_toolbar && s.view_mode == ViewMode::Live { area = area.child(format_toolbar(s, t)); }
     if s.find_bar_open && !s.find_open {
-        let available = window_width - if s.sidebar_open { s.sidebar_width } else { 0.0 };
+        let available = window_width - if s.sidebar_visible() { s.sidebar_width } else { 0.0 };
         area = area.child(find_bar(s, t, available));
     }
     match s.view_mode {
-        ViewMode::Live if !s.read_only && s.editing_block.is_none()
-            && !s.find_bar_open
-            && (s.doc().text.text.is_empty() || s.writing_doc == Some(s.doc().id)) =>
+        ViewMode::Live if s.uses_writing_field() =>
         {
-            // There is no rendered Markdown block to click on an empty page.
-            // Bind directly to the document so autosave and exit see every edit.
+            // Blank rows and document-wide selections need one continuous
+            // selection surface, including leading and trailing empty lines.
             let id = s.doc().id;
+            let edit = &s.doc().text;
+            let spans = source::emphasis_spans(&edit.text);
+            let mut concealed = Vec::new();
+            for span in &spans {
+                let (a, b) = (span.start as usize, span.end as usize);
+                if s.writing_doc == Some(id) && edit.anchor == edit.focus
+                    && (a..=b).contains(&edit.focus)
+                {
+                    continue;
+                }
+                let len = if span.italic { 1 } else { 2 };
+                if b - a > 2 * len {
+                    concealed.extend([a..a + len, b - len..b]);
+                }
+            }
             let input = text_input(
-                &s.doc().text,
+                edit,
                 live_body_style(t, s.editor_font_size, s.editor_line_spacing),
             )
             .key("writing-editor")
+            .spans(spans).conceal(concealed)
             .smart_quotes(s.smart_quotes)
             .smart_dashes(s.smart_dashes)
             .spellcheck(s.spellcheck)
             .on_spellcheck(s.spellcheck, |s: &mut State, on, _| { s.spellcheck = on; s.save_prefs(); })
-            .label("空白文档")
+            .label("正文")
             .return_inserts_newline(true)
             .w(width)
             .max_w_full()
             .h_full()
-            .pt(36.0)
+            .pt(top)
             .pb(32.0)
             .color(t.text)
             .fill(t.editor_bg)
-            .selection_color(t.selection)
+            .caret(t.text, t.selection)
             .on_edit(|s: &mut State| &mut s.doc_mut().text)
             .on_input_key(crate::commands::editor_key)
             .on_focus_change(move |s: &mut State, focused, _| {
-                if !focused && s.writing_doc == Some(id)
+                if focused && s.doc().id == id && !s.doc().text.text.is_empty() {
+                    s.writing_doc = Some(id);
+                    s.status.clear();
+                } else if !focused && s.writing_doc == Some(id)
                     && !s.has_blocking_overlay() && !s.find_open && !s.find_bar_open
                 {
                     s.writing_doc = None;
@@ -67,23 +87,28 @@ pub(crate) fn editor(s: &State, t: &Theme, window_width: f32) -> El {
             })
             .on_input_change(|s: &mut State, tx: &mut Tx| {
                 s.writing_doc = Some(s.doc().id);
+                s.status.clear();
                 s.record_history_change();
                 s.doc_mut().dirty = true;
+                s.sync_title(tx);
                 tx.set_document_edited(true);
                 s.autosave_active_draft();
             });
-            area = area.child(row().w_full().grow(1.0).min_h(0.0).justify_center().child(input));
+            area = area.child(page_row(input).grow(1.0).min_h(0.0));
         }
         ViewMode::Live => {
             let kit = Kit::neutral(t.dark);
             let mut content = col().key("write").w(width).max_w_full()
-                .pt(if s.typewriter_mode { s.editor_viewport_height.max(72.0) / 2.0 } else { 36.0 })
+                .pt(if s.typewriter_mode { s.editor_viewport_height.max(72.0) / 2.0 } else { top })
                 .pb(if s.typewriter_mode { s.editor_viewport_height.max(200.0) / 2.0 } else { 100.0 });
-            if let Some(active) = s.editing_block {
-                // Inline editing: the active top-level block shows its raw
-                // Markdown in a focused text field; every other block stays
-                // rendered and remains clickable.
+            if s.needs_block_layout() {
+                // The parser has no node for an empty paragraph. Keep those
+                // rows between the rendered blocks even after focus leaves.
                 let blocks = s.blocks();
+                let body = &s.doc().text.text;
+                let line = live_body_style(t, s.editor_font_size, s.editor_line_spacing).line_px();
+                let headings = s.outline();
+                let transform = crate::markdown::extensions::transform_with_highlight(body, false, s.markdown_highlight);
                 let images = s.images.clone();
                 let mut prev_bottom = 0.0f32;
                 for (idx, range) in blocks.iter().enumerate() {
@@ -97,15 +122,10 @@ pub(crate) fn editor(s: &State, t: &Theme, window_width: f32) -> El {
                     let block_start = range.start;
                     let kind = block_kind(&source);
                     let (top, bottom) = block_margins(kind);
-                    if idx > 0 {
-                        let gap = prev_bottom.max(top);
-                        if gap > 0.0 {
-                            content =
-                                content.child(el().key(format!("block-gap-{idx}")).w_full().h(gap));
-                        }
-                    }
+                    let prev = idx.checked_sub(1).and_then(|i| blocks.get(i));
+                    content = add_blank_rows(content, idx, body, prev, Some(range), line, prev_bottom.max(top));
                     prev_bottom = bottom;
-                    if idx == active {
+                    if s.editing_block == Some(idx) {
                         let rich = s.active_block_is_rich();
                         let input = text_input(
                             if rich { &s.block_visual } else { &s.block_edit },
@@ -117,7 +137,7 @@ pub(crate) fn editor(s: &State, t: &Theme, window_width: f32) -> El {
                         .spellcheck(rich && s.spellcheck)
                         .on_spellcheck(s.spellcheck, |s: &mut State, on, _| { s.spellcheck = on; s.save_prefs(); })
                         .label(if rich { "编辑当前段落" } else { "编辑当前 Markdown 块" })
-                        .placeholder(if rich { "输入文本…" } else { "输入 Markdown…" }, t.tab_inactive)
+                        .placeholder(if rich { "" } else { "输入 Markdown…" }, t.tab_inactive)
                         .return_inserts_newline(true)
                         .w_full()
                         .min_h(if rich { live_body_style(t, s.editor_font_size, s.editor_line_spacing).line_px() } else { 80.0 })
@@ -125,7 +145,7 @@ pub(crate) fn editor(s: &State, t: &Theme, window_width: f32) -> El {
                         .radius(if rich { 0.0 } else { 4.0 })
                         .fill(if rich { t.editor_bg } else { t.input_bg })
                         .border(if rich { 0.0 } else { 1.0 }, t.file_active_border)
-                        .selection_color(t.selection)
+                        .caret(t.text, t.selection)
                         .color(if rich { t.text } else { t.code_text })
                         .on_edit(move |s: &mut State| {
                             if rich { &mut s.block_visual } else { &mut s.block_edit }
@@ -135,28 +155,30 @@ pub(crate) fn editor(s: &State, t: &Theme, window_width: f32) -> El {
                         .on_input_key(crate::commands::editor_key)
                         .on_input_selection(|s: &mut State, _| s.request_typewriter_center())
                         .on_submit(|s: &mut State, tx: &mut Tx| s.finish_block(tx))
-                        .on_input_change(move |s: &mut State, tx: &mut Tx| {
+                        .on_input_change(|s: &mut State, tx: &mut Tx| {
                             s.record_history_change();
                             s.autosave_active_draft();
                             tx.set_document_edited(true);
-                            if !s.status.starts_with("正在编辑") {
-                                s.status = if rich {
-                                    "正在编辑当前段落 · Ctrl+B/I/U 可直接格式化 · Ctrl+Enter 完成 · Esc 退出编辑"
-                                } else {
-                                    "正在编辑当前 Markdown 块 · Ctrl+Enter 完成 · Esc 退出编辑"
-                                }.into();
-                            }
+                            s.status.clear();
                         });
-                        let input = if rich { rune::auto_grow(input, 1, 4096) } else { input };
+                        let input = if rich {
+                            rune::auto_grow(show_active_markers(input, &s.block_visual), 1, 4096)
+                        } else { input };
                         content = content
                             .child(col().key(format!("block-wrap-{idx}")).w_full().child(input));
                     } else {
                         let block_images = images.clone();
                         let highlight_spans = syntax_highlights(&source, s.markdown_highlight, block_start == 0);
+                        let key = headings.binary_search_by_key(&block_start, |h| h.offset)
+                            .map(|i| format!("heading-{i}"))
+                            .unwrap_or_else(|_| format!("edit-block-{idx}"));
                         let block_md = Markdown::new(source)
                             .wrap_code(s.wrap_code)
                             .dialect(s.markdown_dialect())
-                            .input_transform(crate::markdown::extensions::transform_with_highlight(&s.doc().text.text, block_start == 0, s.markdown_highlight))
+                            .input_transform(if block_start == 0 {
+                                crate::markdown::extensions::transform_with_highlight(body, true, s.markdown_highlight)
+                            } else { transform.clone() })
+                            .block_keys([(0, key)])
                             .highlights(highlight_spans)
                             .key(format!("block-md-{idx}"))
                             .style(markdown_style(t, s.editor_font_size, s.editor_line_spacing))
@@ -174,19 +196,27 @@ pub(crate) fn editor(s: &State, t: &Theme, window_width: f32) -> El {
                                     let _ = key;
                                 },
                             )
-                            .build(&kit);
+                            .build(&kit)
+                            .on_selection_change(State::observe_preview_selection);
                         let block = col()
                             .key(format!("block-{idx}"))
                             .role("button")
                             .label(format!("编辑第 {} 个 Markdown 块", idx + 1))
                             .w_full()
                             .cursor(Cursor::Text)
-                            .on_press(move |s: &mut State, tx: &mut Tx| s.start_block(idx, tx))
-                            .opacity(if s.focus_mode { 0.25 } else { 1.0 })
+                            .on_press(move |s: &mut State, tx: &mut Tx| {
+                                if let Some(p) = tx.press_point() {
+                                    s.edit_rendered_block_at(idx, p.window_x, p.window_y, tx);
+                                } else {
+                                    s.start_block(idx, tx);
+                                }
+                            })
+                            .opacity(if s.focus_mode && s.editing_block.is_some() { 0.25 } else { 1.0 })
                             .child(block_md);
                         content = content.child(block);
                     }
                 }
+                content = add_blank_rows(content, blocks.len(), body, blocks.last(), None, line, 0.0);
             } else {
                 let style = markdown_style(t, s.editor_font_size, s.editor_line_spacing);
                 let body = s.doc().text.text.clone();
@@ -240,7 +270,7 @@ pub(crate) fn editor(s: &State, t: &Theme, window_width: f32) -> El {
                     );
                 let markdown = if s.read_only { markdown.tasks_read_only() } else { markdown };
                 let markdown = markdown.build(&kit)
-                    .on_selection_change(|s: &mut State, change, _| s.observe_preview_selection(change));
+                    .on_selection_change(State::observe_preview_selection);
                 content = content
                     .on_press(|s: &mut State, tx: &mut Tx| {
                         if !s.read_only && let Some(press) = tx.press_point() {
@@ -265,36 +295,11 @@ pub(crate) fn editor(s: &State, t: &Theme, window_width: f32) -> El {
                             | rune::ScrollSource::EdgeReturn
                     );
                 })
-                .child(row().w_full().justify_center().child(content));
+                .child(page_row(content).min_h(s.editor_viewport_height.max(0.0)));
             area = area.child(scroller);
         }
         ViewMode::Source => {
-            let source = text_input(
-                &s.doc().text,
-                source_style(t, s.editor_font_size, s.editor_line_spacing),
-            )
-            .key("source-editor")
-            .read_only(s.read_only)
-            .label("Markdown 源码")
-            .placeholder("在这里输入 Markdown…", t.tab_inactive)
-            .return_inserts_newline(true)
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .padding(36.0)
-            .fill(t.editor_bg)
-            .color(t.text)
-            .selection_color(t.selection)
-            .on_edit(|s: &mut State| &mut s.doc_mut().text)
-            .on_input_key(crate::commands::editor_key)
-            .on_input_change(|s: &mut State, tx: &mut Tx| {
-                s.record_history_change();
-                s.doc_mut().dirty = true;
-                s.sync_title(tx);
-                tx.set_document_edited(true);
-                s.autosave_active_draft();
-            });
-            area = area.child(row().w_full().grow(1.0).min_h(0.0).child(source));
+            area = area.child(source::source_view(s, t, width, window_width));
         }
     }
     if s.show_status_bar {
@@ -303,11 +308,77 @@ pub(crate) fn editor(s: &State, t: &Theme, window_width: f32) -> El {
     area
 }
 
+/// Use one hit target per gap, independent of the number of blank lines.
+/// A CRLF is one break and the empty row at EOF is still addressable.
+fn add_blank_rows(
+    content: El, index: usize, body: &str,
+    before: Option<&std::ops::Range<usize>>, after: Option<&std::ops::Range<usize>>,
+    line: f32, margin: f32,
+) -> El {
+    let start = before.map_or(0, |r| r.end);
+    let end = after.map_or(body.len(), |r| r.start);
+    let Some(gap) = body.get(start..end) else { return content; };
+    let mut positions = Vec::new();
+    if before.is_none() && !gap.is_empty() { positions.push(start); }
+    for (offset, _) in gap.match_indices('\n') {
+        let at = start + offset + 1;
+        if at < end || after.is_none() { positions.push(at); }
+    }
+    let adjacent = before.is_some_and(|r| !r.is_empty()) && after.is_some_and(|r| !r.is_empty());
+    if positions.is_empty() {
+        return if adjacent && margin > 0.0 {
+            content.child(el().key(format!("block-gap-{index}")).w_full().h(margin))
+        } else { content };
+    }
+    let height = if adjacent { margin.max(line) } else { line } + (positions.len() - 1) as f32 * line;
+    content.child(el().key(format!("block-gap-{index}")).w_full().h(height)
+        .cursor(Cursor::Text).hit()
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            let Some(p) = tx.press_point() else { return; };
+            let row = (p.y / p.h * positions.len() as f32) as usize;
+            s.edit_blank_line(positions[row.min(positions.len() - 1)], tx);
+        }))
+}
+
+fn page_row(content: El) -> El {
+    let margin = |key| el().key(key).grow(1.0).hit()
+        .on_press(|s: &mut State, tx: &mut Tx| { s.leave_writing(tx); });
+    row().w_full().items_stretch()
+        .child(margin("page-margin-left"))
+        .child(content)
+        .child(margin("page-margin-right"))
+}
+
+/// Show the active emphasis delimiters without inserting them into the rich
+/// editor. Replace only the edge graphemes so the caret can still move through
+/// the word and copying, deleting or undoing uses the original byte offsets.
+fn show_active_markers(input: El, edit: &rune::TextEdit) -> El {
+    use unicode_segmentation::UnicodeSegmentation;
+    if edit.anchor != edit.focus || edit.preedit().is_some() { return input; }
+    let Some(mark) = edit.marks().iter().filter(|m| {
+        matches!(m.mark, rune::Mark::Italic | rune::Mark::Bold)
+            && m.start <= edit.focus && edit.focus <= m.end
+    }).min_by_key(|m| m.end - m.start) else { return input; };
+    let marker = if mark.mark == rune::Mark::Italic { "*" } else { "**" };
+    let Some(word) = edit.text.get(mark.start..mark.end) else { return input; };
+    let mut glyphs = word.graphemes(true);
+    let Some(first) = glyphs.next() else { return input; };
+    if let Some(last) = glyphs.next_back() {
+        input.replace_ranges([
+            (mark.start..mark.start + first.len(), format!("{marker}{first}")),
+            (mark.end - last.len()..mark.end, format!("{last}{marker}")),
+        ])
+    } else {
+        input.replace_range(mark.start..mark.end, format!("{marker}{first}{marker}"))
+    }
+}
+
 /// Keep the same body typography when the user moves between preview and the
-/// active editable paragraph. Raw source/code keeps its separate monospace style.
+/// active editable paragraph. Code blocks retain a separate monospace style.
 pub(crate) fn live_body_style(t: &Theme, size: f32, spacing: f32) -> TextStyle {
     let (size, line) = match t.name {
-        theme::ThemeName::Night | theme::ThemeName::Ink => (size, 1.625),
+        theme::ThemeName::Night => (size * 0.9, 1.56),
+        theme::ThemeName::Ink => (size, 1.625),
         theme::ThemeName::GitHub | theme::ThemeName::Pearl => (size, 1.6),
         theme::ThemeName::Pixyll => (size * 1.125, 1.5 / 1.125),
         theme::ThemeName::Whitey => (size * 19.0 / 16.0, 1.53),
@@ -315,12 +386,6 @@ pub(crate) fn live_body_style(t: &Theme, size: f32, spacing: f32) -> TextStyle {
         _ => (size, 1.5),
     };
     TextStyle::new(size, 400.0).lh(size * line * spacing).family(t.body_font.family(t.name))
-}
-
-pub(crate) fn source_style(t: &Theme, editor_size: f32, spacing: f32) -> TextStyle {
-    let _ = t;
-    let size = (editor_size - 1.0).clamp(11.0, 23.0);
-    TextStyle::new(size, 400.0).lh(size * 1.65 * spacing).mono()
 }
 
 pub(crate) fn block_edit_style(t: &Theme, editor_size: f32, spacing: f32) -> TextStyle {
@@ -503,81 +568,75 @@ pub(crate) fn find_bar(s: &State, t: &Theme, available: f32) -> El {
     panel.child(bar)
 }
 
-pub(crate) fn editor_footer(s: &State, t: &Theme) -> El {
-    let active_source = s.view_mode == ViewMode::Source;
-    let sidebar_button = row()
-        .key("footer-sidebar")
-        .role("button")
-        .label("切换侧边栏")
-        .h_full()
-        .w(22.0)
-        .justify_center()
-        .items_center()
-        .cursor(Cursor::Pointer)
-        .hover_fill(t.file_hover_bg)
-        .child(
-            text("‹")
-                .font(TextStyle::new(17.0, 500.0))
-                .color(t.footer_text),
-        )
-        .on_press(|s: &mut State| s.toggle_sidebar());
-    let source_button = row()
-        .key("footer-source")
-        .role("button")
-        .label("切换源码模式")
+fn footer_action(key: &'static str, label: &'static str, t: &Theme) -> El {
+    row().key(key).role("button").label(label)
         .preserve_focus_on_press(true)
-        .h_full()
-        .w(34.0)
-        .justify_center()
-        .items_center()
+        .h_full().w(30.0).justify_center().items_center()
         .cursor(Cursor::Pointer)
-        .fill(if active_source {
-            t.file_hover_bg
-        } else {
-            Color::TRANSPARENT
+        .hover_fill(if t.dark { t.code_bg } else { t.file_hover_bg })
+        .on_hover_change(move |s: &mut State, inside, _| {
+            if inside {
+                s.footer_hint = Some(label);
+            } else if s.footer_hint == Some(label) {
+                s.footer_hint = None;
+            }
         })
-        .hover_fill(t.file_hover_bg)
-        .child(
-            text("</>")
-                .font(TextStyle::new(12.0, 400.0).mono())
-                .color(if active_source {
-                    t.tab_active
-                } else {
-                    t.footer_text
-                }),
-        )
-        .on_press(State::toggle_source);
-    let mut left = row()
-        .items_center()
-        .gap(2.0)
-        .child(sidebar_button)
-        .child(source_button);
-    if !s.status.is_empty() {
-        left = left.child(
-            text(s.status.clone())
-                .font(FONT_STATUS)
-                .color(t.footer_text)
-                .ml(12.0)
-                .min_w(0.0)
-                .truncate(),
-        );
+}
+
+pub(crate) fn editor_footer(s: &State, t: &Theme) -> El {
+    const SIDEBAR: &str = "显示 / 隐藏侧边栏";
+    let source = s.view_mode == ViewMode::Source;
+    let label = if source { "退出源代码模式" } else { "启用源代码模式" };
+    let ink = t.text.alpha(0.78);
+    let mut left = row().h_full().items_center().min_w(0.0).shrink();
+    if !source {
+        let mut ring = el().size(10.0, 10.0).radius(5.0).border(1.2, ink);
+        if s.sidebar_visible() {
+            ring = ring.child(el().absolute(2.0, 2.0).size(4.0, 4.0).radius(2.0).fill(ink));
+        }
+        left = left.child(footer_action("footer-sidebar", SIDEBAR, t)
+            .child(ring)
+            .on_press(|s: &mut State, tx: &mut Tx| {
+                s.toggle_sidebar();
+                tx.animated();
+            }));
     }
-    row()
-        .key("editor-footer")
-        .w_full()
-        .h(FOOTER_H)
-        .pr(34.0)
-        .items_center()
-        .justify_between()
-        .child(left)
-        .child(
-            row().key("footer-word-count").role("button").label("字数统计")
-                .h_full().px(8.0).items_center().cursor(Cursor::Pointer)
-                .hover_fill(t.file_hover_bg).preserve_focus_on_press(true)
-                .child(text(format!("{} 词", word_count(&s.current_markdown())))
-                    .font(FONT_STATUS).color(t.footer_text))
-                .on_press(State::open_word_count),
-        )
+    let mut button = footer_action("footer-source", label, t)
+        .child(text("</>").font(TextStyle::new(12.0, 500.0).mono()).color(ink))
+        .on_press(State::toggle_source);
+    if source {
+        button = button.w(110.0).gap(3.0)
+            .fill(if t.dark { t.code_bg } else { t.file_hover_bg })
+            .child(text(label).font(TextStyle::new(11.0, 400.0)).color(t.text));
+    }
+    left = left.child(button);
+    if !s.status.is_empty() && !s.status.starts_with("块内格式") {
+        left = left.child(text(s.status.clone()).font(FONT_STATUS)
+            .color(t.footer_text).ml(12.0).min_w(0.0).truncate());
+    }
+    let mut footer = row().key("editor-footer").w_full().h(26.0).pr(14.0)
+        .items_center().justify_between()
+        .child(el().absolute(0.0, 0.0).w_full().h(1.0)
+            .fill(if t.dark { Color::srgb(0x656565) } else { t.rule }).inert())
+        .child(left);
+    if !source {
+        footer = footer.child(row().key("footer-word-count").role("button").label("字数统计")
+            .h_full().px(8.0).items_center().cursor(Cursor::Pointer)
+            .hover_fill(t.file_hover_bg).preserve_focus_on_press(true)
+            .child(text(format!("{} 词", word_count(&s.current_markdown())))
+                .font(FONT_STATUS).color(t.footer_text))
+            .on_press(State::open_word_count));
+    }
+    if let Some(hint) = s.footer_hint.filter(|h| (*h == label || !source && *h == SIDEBAR)
+        && !s.has_blocking_overlay())
+    {
+        footer = footer.child(row().key("footer-tooltip")
+            .absolute(if source || hint == SIDEBAR { 8.0 } else { 27.0 }, -30.0)
+            .h(25.0).px(8.0).radius(2.0).items_center()
+            .fill(Color::srgb(0x090909)).paint_order(40).inert()
+            .child(text(hint).font(TextStyle::new(12.0, 400.0)).color(Color::WHITE)));
+    }
+    footer
 }
 
 /// An optional compact real formatting toolbar; all buttons share keyboard

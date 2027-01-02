@@ -15,7 +15,7 @@
 
 ## 升级 Rune
 
-仓库规则位于根目录 `AGENTS.md`。在 Codex 中调用 `$rune-upgrade`，或打开 `.agents/skills/rune-upgrade/SKILL.md`。按[升级流程与排障](docs/RUNE_UPGRADE.md)记录基线、迁移与验证，直接修订已经失效的说明。用 Python 3.11 以上运行 `python scripts/check_rune.py` 核对固定提交和构建标识。
+仓库规则位于根目录 `AGENTS.md`。在 Codex 中调用 `$rune-upgrade`，或打开 `.agents/skills/rune-upgrade/SKILL.md`。按[升级流程与排障](docs/RUNE_UPGRADE.md)记录基线、迁移与验证，直接修订已经失效的说明。用 Python 3.11 以上运行 `python scripts/check_rune.py` 核对固定提交和构建标识。提交后运行 `python scripts/check_delivery.py`，双端推送和发版后分别加 `--published` 或 `--tag <标签>`。
 
 ## 发布检查
 

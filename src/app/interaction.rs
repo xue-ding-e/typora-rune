@@ -64,6 +64,7 @@ impl State {
             self.dismiss_popup(tx);
         }
         self.sidebar_hovered = false;
+        self.footer_hint = None;
         self.resizing_sidebar = false;
     }
 

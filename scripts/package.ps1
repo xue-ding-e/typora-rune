@@ -117,8 +117,9 @@ fixtures\workspace-demo\ 可在应用内用 Ctrl+Shift+O 打开的真实工作�
 
 常用操作
 --------
-单击段落                进入块级编辑；Ctrl+Enter 完成，Esc 退出并保留输入
-Ctrl+/                 切换实时预览 / Markdown 源码
+单击正文或空行          定位光标，按上下键跨行，Esc 或点击两侧留白退出并保留输入
+Ctrl+/                 切换源码，暂时收起侧栏，显示行号和当前行
+Ctrl+A                 全选文档，源码模式同样可用
 Ctrl+F / Ctrl+H        查找 / 查找替换
 Ctrl+P                 快速打开，按 ↑ 或 ↓ 选择结果，按 Enter 打开
 Ctrl+Shift+F           搜索工作区
@@ -127,7 +128,8 @@ Ctrl+S / Ctrl+Shift+S  保存 / 另存为
 Ctrl+O / Ctrl+Shift+O  打开文件 / 打开文件夹工作区
 Ctrl+Shift+T           重新打开最近关闭的文件
 Ctrl+Shift+L           显示 / 隐藏侧边栏
-Ctrl+1..6              标题级别；Ctrl+B/I/U/K 粗体/斜体/下划线/链接
+普通模式               Ctrl+1..6 设置标题级别，Ctrl+B/I/U/K 加粗、斜体、下划线、链接
+普通模式的 Ctrl+I      不选中文字可直接切换当前词的斜体。源码模式请手动输入星号。
 Ctrl+Shift+E / P       导出 HTML / PDF
 
 导出 PDF 需要本机已安装 Microsoft Edge 或 Google Chrome（无头打印引擎）；

@@ -25,6 +25,7 @@ main:
             apt-get install -y --no-install-recommends python3 mold libvulkan1 mesa-vulkan-drivers libxkbcommon-dev libwayland-dev g++-mingw-w64-x86-64-posix
             python3 scripts/check_rune.py
             python3 -B -m unittest discover -s tests -p test_rune_check.py
+            python3 scripts/check_delivery.py
             rustup target add x86_64-pc-windows-gnu
             cargo fetch --locked --target x86_64-unknown-linux-gnu --target x86_64-pc-windows-gnu
         - name: test-and-build-in-parallel

@@ -102,6 +102,22 @@ try {
 }
 ```
 
+## v68 编辑兼容性 · 2027-01-02
+
+框架仍为 [a100aaa3ecca](https://github.com/anomalyco/rune/commit/a100aaa3eccaf52a2f2d80e982a08c2139c0252d)。先用 v67 实际工作区和原调试程序复测，再调整应用。对照本机 Typora 1.2.4 的可见行为与编辑器事件分发。仅记录交互事实，应用独立实现，不分发第三方脚本或分析产物。用[测试方法](TESTING.md#编辑器复测)中的 27 行文档复核。
+
+| 复现和症状 | 定位与处理 | 回归入口 |
+| --- | --- | --- |
+| 预览时多行空白消失，在空行点击、连续按回车没有可见结果 | Markdown 块列表不含空白行，文档已经有换行时仅增加块边距不能恢复行位置。连续正文按原文编辑，结构块之间按真实分隔符定位空行，保留 CRLF 和首尾空格 | `page-return`、`live_blank_rows_keep_their_hit_coordinates_after_escape_save_and_reopen` |
+| 光标不能跨段，上移再下移落在行首 | 单个输入框只处理自己的视觉行。先查 `Tx::input_at_visual_edge`，只在边缘交接，经过空行时记住原列，按字素而非字节移动 | `arrow_navigation_retains_the_preferred_column_across_blank_rows` |
+| 拖选同名段落后输入丢失，编辑前段并插入新段后点错位置 | 按文字搜索或复用旧段序号均会误判。用实际命中路径、选区两端和反向标记定位。指针释放后再交接，提交旧编辑时换算目标字节位置。左右页边点击保留输入并退出 | `dragging_a_rendered_word_then_typing_edits_that_occurrence_only`、`switching_paragraphs_places_caret_at_pointer_even_after_a_pending_split`、`page-margin` |
+| Ctrl+A 只选择了当前段，跨段复制后空白减少 | 全选前合并仍在输入的内容。普通正文复制按原文移除解析到的强调符号。直接拼接渲染块或从行内富文本重新生成纯文字都会丢掉部分空格。原先用 Ctrl+A 测单段加粗的回放改用 Home 和 Shift+End，维持原断言 | `page-select-all`、`select_all_copy_and_multi_line_emphasis_preserve_authored_spacing` |
+| Ctrl+I 后词被真正选中，Enter 覆盖了词。两旁已有斜体时可能误配前后的星号 | 无显式选择时只临时选词，切换标记后还原插入点。跨行用解析事件定位标记，跳过代码和语法前缀。空文档先挂载输入框再设置后续输入样式 | `page-italic`、`page_emphasis_does_not_pair_stars_across_paragraphs`、`empty_document_can_arm_italic_then_type_without_losing_focus` |
+| 源码模式仍显示侧栏，Ctrl+I 修改了原文，返回后续写失焦 | 侧栏的持久化开关与显示条件分开。格式键在输入事件和全局分发前消费，保留全选和普通编辑。行号、底色及原文共用同一滚动容器，依据相同字体和实际折行测量。对照不可交互的装饰节点时单独检查绘制信息 | `page-source`、`page-tooltip`、`source_long_document_reveals_caret_and_keeps_gutter_in_sync` |
+| 新年后图片目录测试失败 | 原期望固定为运行当年的 2026。目录写盘改用稳定占位符，UTC 年界前后各一秒另作固定断言，不依赖执行日期 | `image_folder_date_placeholders_follow_utc_year_rollover` |
+
+对应的 Rust 场景在 `src/app/startup_tests/interaction/document.rs`。复杂表格、嵌套列表和部分内联对象无法唯一反查原文时仍保留复制或原文编辑路径。大版本迁移和只修应用的任务都要更新实际受影响的说明与验证记录。
+
 ## v67 升级记录 · 2026-12-27
 
 工作区基线为 v66，最初远端应用提交仍是 v65。Rune 从 [5829e585e00e](https://github.com/anomalyco/rune/commit/5829e585e00e5fc57e385350ac45af458e11abe5) 更新到 [a100aaa3ecca](https://github.com/anomalyco/rune/commit/a100aaa3eccaf52a2f2d80e982a08c2139c0252d)，为本轮开始时 `dev` 的 HEAD。区间含 1,117 个提交。Rust 1.99.1 满足目标要求。5 处直接声明对应 4 个包，`rune` 另有开发依赖。65 个锁定包来自同一上游，包括 `procwatch` 和新增的 `rune-rand`。本轮无额外上游补丁，注册表依赖版本未变，上游许可证及声明文件无差异。

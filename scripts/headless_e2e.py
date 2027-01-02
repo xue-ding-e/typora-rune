@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
 EDITOR = TARGET / "debug" / ("typora-rune.exe" if os.name == "nt" else "typora-rune")
 OUT = TARGET / "headless-e2e"
+SPACED = "\n" * 4 + "asdasdd" + "\n" * 10 + "asd" + "\n" * 4 + "asd" + "\n" * 8
 
 # Key-based targeting plus coordinates known to be inside a 1040 x 790 window.
 SCALE_CASES = """
@@ -25,10 +26,13 @@ theme-night-file theme-github-default menu-theme-apply theme-night-keyboard
 theme-night-settings profile-night-draft quick-open-next tree-nested-reveal
 tree-keyboard-folder context-menu-rename-stem context-menu-outside-close
 compact-export compact-replace compact-menu-switch rune-markdown
+page-italic page-source page-select-all page-return page-margin page-tooltip
 """.split()
 
 
 def scene_for(name):
+    if name.startswith("page-"):
+        return "restored"
     if name == "rune-markdown":
         return "guide"
     if name == "compact-replace":
@@ -88,7 +92,36 @@ def verify(name, tree, work):
     def prefs():
         return (work / "profile/prefs.ini").read_text(encoding="utf-8").splitlines()
 
-    if name == "rune-markdown":
+    if name == "page-source":
+        assert focus == "source-editor" and "sidebar" not in nodes
+        assert "footer-sidebar" not in nodes and "退出源代码模式" in texts
+        assert source == SPACED.replace("asd\n" + "\n" * 7, "*asd*\n" + "\n" * 7)
+        assert nodes[focus]["selection"] == [33, 33]
+        # Decoration nodes are deliberately pointer-transparent.
+        paint = {e["key"]: e for e in tree["elements"] if e.get("key") and e["opacity"] > 0.1}
+        for line in (1, 10, 19, 20, 27):
+            assert f"source-number-{line}" in paint
+        assert "source-number-18" not in paint
+        assert abs(paint["source-number-19"]["rect"][1] - paint["source-active-line"]["rect"][1]) < 1
+        left, _, width, _ = nodes[focus]["rect"]
+        assert left > 45 and left + width <= tree["viewport"][0] - 24
+    elif name == "page-italic":
+        assert focus == "writing-editor" and nodes[focus]["selection"] == [33, 33]
+        assert nodes[focus]["text"].endswith("*asd*" + "\n" * 8)
+        assert nodes[focus]["text"].count("*asd*") == 1
+    elif name == "page-return":
+        expected = SPACED[:15] + "\n\n  新行  \n" + SPACED[15:]
+        assert (work / "scratch/spacing.md").read_bytes() == expected.encode()
+        assert source == expected and focus == "source-editor"
+    elif name == "page-select-all":
+        assert source == "只留下这一段" and focus == "source-editor"
+    elif name == "page-margin":
+        assert not focus and "block-editor" not in nodes and "source-editor" not in nodes
+        assert "first!" in texts and "second" in texts
+    elif name == "page-tooltip":
+        assert "footer-tooltip" in {e.get("key") for e in tree["elements"]}
+        assert any(e.get("text") == "启用源代码模式" and e["opacity"] > 0.8 for e in tree["elements"])
+    elif name == "rune-markdown":
         assert nodes["heading-0"]["text"] == "~原文~ 与 删除"
         assert {"说明", "甲\n乙", "丙"} <= texts
     elif name == "compact-replace":
@@ -334,6 +367,8 @@ def capture(name, scene, script, work, out, matrix_scale):
     compact = name.startswith("compact-")
     if matrix_scale:
         size, scale = "1040x790", matrix_scale
+    elif name.startswith("page-"):
+        size, scale = "610x1030", "1.25"
     else:
         width = os.environ.get("HEADLESS_WIDTH", "860" if compact else "2115")
         height = os.environ.get("HEADLESS_HEIGHT", "560" if compact else "1225")
@@ -366,6 +401,11 @@ def capture(name, scene, script, work, out, matrix_scale):
 
 def run(script, work, out, matrix_scale):
     name = script.stem
+    if name.startswith("page-"):
+        (work / "profile").mkdir()
+        (work / "profile/prefs.ini").write_text("theme=night\nsidebar_open=0\n", encoding="utf-8")
+        body = "first\n\nsecond" if name in ("page-margin", "page-select-all") else SPACED
+        (work / "scratch/spacing.md").write_bytes(body.encode())
     if name == "rune-markdown":
         (work / "fixtures/markdown-guide.md").write_text(
             "# ~原文~ 与 ~~删除~~\n\n说明\n列名 | 值\n--- | ---\n甲<BR />乙 | 丙\n",

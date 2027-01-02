@@ -16,6 +16,11 @@ fn fade_in(layer: El) -> El {
 pub(crate) fn sidebar(s: &State, t: &Theme, spy: Option<usize>, height: f32) -> El {
     let mut pane = col()
         .key("sidebar")
+        .transition(rune::Transition::offset(-s.sidebar_width, 0.0))
+        .transition_motion(
+            rune::Curve::tween(0.16, rune::Easing::EASE_OUT),
+            rune::Curve::tween(0.16, rune::Easing::EASE_OUT),
+        )
         .w(s.sidebar_width)
         .h_full()
         .min_h(0.0)

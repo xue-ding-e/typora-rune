@@ -1,0 +1,8 @@
+[
+  { "t": 0.24, "type": "key", "name": "o", "cmd": true },
+  { "t": 0.59, "type": "file-dialog", "path": "scratch/spacing.md" },
+  { "t": 0.94, "type": "tap", "key": "edit-block-0" },
+  { "t": 1.29, "type": "key", "name": "a", "cmd": true },
+  { "t": 1.45, "type": "type", "text": "只留下这一段" },
+  { "t": 1.95, "type": "key", "name": "/", "cmd": true }
+]

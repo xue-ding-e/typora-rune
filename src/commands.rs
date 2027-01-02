@@ -1,11 +1,40 @@
 use rune::{Key, KeyEvent, Tx};
 
-use crate::app::{FormatAction, SettingsTab, State};
+use crate::app::{FormatAction, SettingsTab, State, ViewMode};
+
+/// Source input is literal. Consume formatting chords in both dispatchers,
+/// before the field's native bindings or the application's global shortcuts.
+fn source_format_shortcut(s: &State, ev: &KeyEvent) -> bool {
+    if s.view_mode != ViewMode::Source { return false; }
+    if ev.mods.alt {
+        return ev.mods.shift && !ev.mods.cmd && !ev.mods.ctrl
+            && (matches!(ev.key, Key::Command('5' | '%'))
+                || matches!(&ev.key, Key::Text(v) if v == "5" || v == "%"));
+    }
+    let keys = if ev.mods.shift { "kmiqx`~[]{}" } else { "biukmt0123456=-\\" };
+    keys.chars().any(|key| ev.is_command(key))
+}
 
 /// Editor-specific bindings run before Rune's generic TextEdit shortcuts, so
 /// menu actions and source/rich-editor keyboard actions share one dispatcher.
 pub(crate) fn editor_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.has_blocking_overlay() { return false; }
+    if source_format_shortcut(s, ev) { return true; }
+    if s.view_mode == ViewMode::Live && !s.read_only {
+        if ev.is_command('a') && !ev.mods.alt && !ev.mods.shift {
+            s.select_live_document(tx);
+            return true;
+        }
+        if ev.key == Key::Escape && s.editing_block.is_none() && !s.find_bar_open {
+            return s.leave_writing(tx);
+        }
+        if !ev.mods.alt && !ev.mods.ctrl && !ev.mods.cmd
+            && matches!(ev.key, Key::Up | Key::Down)
+            && s.move_across_blocks(ev.key == Key::Down, ev.mods.shift, tx)
+        {
+            return true;
+        }
+    }
     // An armed rich-text style has no characters yet. The field's local
     // history cannot undo it, but our formatting checkpoint includes it.
     if !ev.mods.alt && (ev.is_command('z') || ev.is_command('y')) {
@@ -17,7 +46,8 @@ pub(crate) fn editor_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     if !ev.mods.ctrl && !ev.mods.cmd && !ev.mods.alt && s.auto_pair_key(ev, tx) { return true; }
-    if ev.is_command('c') && !ev.mods.shift && !ev.mods.alt && s.active_block_is_rich() && s.has_copy_selection() { return s.edit_copy(tx); }
+    if ev.is_command('c') && !ev.mods.shift && !ev.mods.alt && s.view_mode == ViewMode::Live
+        && (s.active_block_is_rich() || s.writing_doc.is_some()) && s.has_copy_selection() { return s.edit_copy(tx); }
     let formatting = if ev.mods.shift {
         matches!(ev.key, Key::Command('[' | ']' | '{' | '}' | 'x' | 'q' | 'k' | 'm' | 'c' | 'v' | 'd' | '`' | '~'))
     } else if ev.mods.alt {
@@ -55,6 +85,11 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         } else if ev.key == Key::Enter && s.link_dialog.is_some() {
             s.confirm_rich_link(tx);
         }
+        return true;
+    }
+    if source_format_shortcut(s, ev) { return true; }
+    if ev.is_command('a') && !ev.mods.shift && !ev.mods.alt && !s.find_bar_open && !s.find_open {
+        s.menu_select_all(tx);
         return true;
     }
     if ev.key == Key::Enter && (ev.mods.cmd || ev.mods.ctrl) && s.writing_doc.is_some() {

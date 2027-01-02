@@ -1,8 +1,8 @@
 {
   "schema": 2,
   "project": "typora-rune",
-  "baseline_build": "v67",
-  "updated": "2026-12-27",
+  "baseline_build": "v68",
+  "updated": "2027-01-02",
   "status_legend": {
     "implemented": "已实现并验证所列场景",
     "partial": "已覆盖基本场景，仍有已知限制",
@@ -16,8 +16,11 @@
       "priority": "P0",
       "status": "partial",
       "expected": "在光标处或选区切换格式，保留文字和编辑模式。",
-      "rune_implementation": "同一选区反复执行命令可取消样式，格式范围映射回 Markdown。仅双波浪线触发删除线。",
+      "rune_implementation": "临时选词后恢复插入光标，显式选区保留。跨段强调跳过代码块和结构标记。仅双波浪线触发删除线。",
       "verification": [
+        "app::startup_tests::interaction::document::live_implicit_italic_preserves_caret_and_enter_preserves_word",
+        "app::startup_tests::interaction::document::multi_line_emphasis_does_not_rewrite_structural_markers_or_code",
+        "tests/headless/page-italic.json",
         "app::tests::rune_single_tildes_survive_preview_rich_edit_find_and_export",
         "app::tests::inline_format_at_caret_targets_current_word",
         "app::tests::repeated_inline_shortcuts_toggle_the_same_current_word_span"
@@ -331,6 +334,41 @@
       ],
       "next_action": "",
       "evidence": ["docs/images/search-v66.png"]
+    },
+    {
+      "id": "PAR-031",
+      "area": "live-editing",
+      "title": "空白行、跨段移动和全文选区",
+      "priority": "P0",
+      "status": "implemented",
+      "expected": "已有空行可点击，连续输入、拖选、上下箭头和全选可跨普通段落。点击两侧留白保留输入并退出。",
+      "rune_implementation": "连续正文保留文档字节位置，结构化块间按实际换行保留可点击区域。拖选在指针释放后映射到编辑选区。",
+      "verification": [
+        "app::startup_tests::interaction::document::live_blank_rows_keep_their_hit_coordinates_after_escape_save_and_reopen",
+        "app::startup_tests::interaction::document::live_cross_paragraph_drag_can_replace_the_selected_range",
+        "tests/headless/page-margin.json",
+        "tests/headless/page-return.json",
+        "tests/headless/page-select-all.json"
+      ],
+      "next_action": "",
+      "evidence": ["docs/images/live-v68.png"]
+    },
+    {
+      "id": "PAR-032",
+      "area": "source-editing",
+      "title": "源码视图与正文往返",
+      "priority": "P0",
+      "status": "implemented",
+      "expected": "进入源码临时收起侧栏，行号和当前行与文字一起滚动，保留编辑快捷键并阻止隐式格式化。",
+      "rune_implementation": "源码沿用文档缓冲区。按相同字体和折行宽度测量，首尾行、当前行与每十行显示逻辑行号。",
+      "verification": [
+        "app::startup_tests::interaction::document::source_wraps_keep_numbers_and_active_line_on_the_correct_visual_row",
+        "app::startup_tests::interaction::document::source_ignores_inline_formatting_but_selects_edits_and_undoes",
+        "tests/headless/page-source.json",
+        "tests/headless/page-tooltip.json"
+      ],
+      "next_action": "",
+      "evidence": ["docs/images/source-v68.png"]
     }
   ]
 }

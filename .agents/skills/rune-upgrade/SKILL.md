@@ -19,6 +19,7 @@ description: 升级 Typora Rune 仓库使用的 anomalyco/rune 原生 UI 框架�
 - 按[升级记录](../../../docs/RUNE_UPGRADE.md)强制比对上游 HEAD 与目标 SHA，确认 `cargo metadata --offline --no-deps --format-version 1` 能发现完整工作区。CLI 的补丁检查无法证明检出版本正确，遇到工作区解析降级也要复查。
 - 用目标提交的 CLI 预演并同步。检查普通、开发、平台别名依赖、多余或缺失的补丁、`.rune-pin.json`、`Cargo.lock`、`THIRD_PARTY_NOTICES.md`。只在更新锁时允许 Cargo 解锁，保留无关依赖版本。运行 `cargo check --locked --all-targets` 和 `cargo check --locked --all-targets --all-features`。后者包含热更新，不能代替默认构建。
 - 把旧版可复现问题、上游变化和项目适配错误分开。编译错误按目标源码迁移，行为变化先写会失败的最小回归，再修复和复测。保留原有开关、用户数据与 Markdown 源码映射。检查同一逻辑在整篇预览、块编辑、源码、查找替换、导出、脚本及原生菜单中的不同入口。
+- 编辑、排版或输入升级时执行 `cargo test --locked interaction::document::` 及[编辑器复测](../../../docs/TESTING.md#编辑器复测)。区分原文字节、可见文字、逻辑行与折行。用多空行、重复词、反向选区、中文、CRLF 和长行核对光标、隐式选词、源码往返和保存重开。行号与高亮是不可交互装饰，单独核对绘制位置。
 - 独立交付新版应用时按 [CONTRIBUTING.md](../../../CONTRIBUTING.md) 同步包版本、构建号、窗口标题、更新记录和行为记录。只做故障分析时不擅自换版本或发布。
 
 ## 3. 验证与维护

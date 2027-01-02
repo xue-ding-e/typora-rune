@@ -28,6 +28,7 @@ mod code_edit;
 pub use code_edit::MathTool;
 pub use table_edit::TableAction;
 mod block_edit;
+mod live_edit;
 mod confirmation;
 use confirmation::CloseConfirmation;
 use crate::markdown::blocks::{
@@ -59,6 +60,7 @@ pub struct State {
     /// Transient pointer/menu state, never persisted across windows.
     pub sidebar_hovered: bool,
     pub sidebar_menu_open: bool,
+    pub footer_hint: Option<&'static str>,
     /// Current sidebar width in logical points.
     pub sidebar_width: f32,
     /// Width when the current resize drag started.
@@ -70,6 +72,7 @@ pub struct State {
     /// Window-local reading mode: the source and rendered tasks cannot be edited.
     pub read_only: bool,
     pub preview_selection: Option<(u32, String)>,
+    preview_dragging: bool,
     /// Exact source fragment when the selected text maps to a known block.
     preview_source: Option<String>,
     pub focus_mode: bool,
@@ -106,6 +109,8 @@ pub struct State {
     pub block_visual: TextEdit,
     /// Source range in `doc.text` that the active block editor replaces.
     pub block_range: Option<Range<usize>>,
+    /// Desired horizontal position while traversing empty paragraph editors.
+    blank_column: usize,
     pub status: String,
     pub workspace_name: String,
     /// Canonical root of an opened folder; `None` means the built-in demo workspace.
@@ -214,6 +219,7 @@ fn empty_session() -> State {
         sidebar_open: true,
         sidebar_hovered: false,
         sidebar_menu_open: false,
+        footer_hint: None,
         sidebar_width: 272.0,
         sidebar_drag_start: 272.0,
         resizing_sidebar: false,
@@ -222,6 +228,7 @@ fn empty_session() -> State {
         resume_after_source: false,
         read_only: false,
         preview_selection: None,
+        preview_dragging: false,
         preview_source: None,
         focus_mode: false,
         typewriter_mode: false,
@@ -248,6 +255,7 @@ fn empty_session() -> State {
         block_edit: TextEdit::default(),
         block_visual: TextEdit::new("").rich(),
         block_range: None,
+        blank_column: 0,
         status: String::new(),
         workspace_name: String::new(),
         workspace_dir: None,
@@ -1580,6 +1588,11 @@ impl State {
 
     pub fn toggle_source(&mut self, tx: &mut Tx) {
         self.clear_preview_selection();
+        self.footer_hint = None;
+        self.sidebar_hovered = false;
+        self.sidebar_menu_open = false;
+        self.resizing_sidebar = false;
+        self.status.clear();
         let was_editing = self.editing_block.is_some() || self.writing_doc.is_some() || self.resume_after_find;
         self.close_find();
         self.active_heading = None;
@@ -1587,7 +1600,15 @@ impl State {
         self.scroll_y = -1.0;
         if self.view_mode == ViewMode::Live {
             self.resume_after_source = was_editing;
+            let closing = self.visible_closing_markers();
             self.commit_block();
+            if closing > 0 {
+                let edit = &mut self.doc_mut().text;
+                let end = edit.focus + closing;
+                if edit.text.get(edit.focus..end).is_some_and(|s| s.chars().all(|c| matches!(c, '*' | '_'))) {
+                    edit.set_selection(end, end);
+                }
+            }
             self.writing_doc = None;
             self.view_mode = ViewMode::Source;
             tx.focus_when_shown("source-editor", false);
@@ -1601,6 +1622,16 @@ impl State {
         }
         // A view change is not a text edit and must not clear undo or redo.
         self.observe_history();
+        tx.animated();
+    }
+
+    /// Source mode borrows the whole window without changing saved sidebar preferences.
+    pub fn sidebar_visible(&self) -> bool {
+        self.sidebar_open && self.view_mode == ViewMode::Live
+    }
+
+    pub fn source_cursor_changed(&mut self, _: &mut Tx) {
+        self.resume_after_source = true;
     }
 
     pub fn begin_revert_active(&mut self) {
@@ -1701,6 +1732,7 @@ impl State {
 
 
     pub fn toggle_sidebar(&mut self) {
+        if self.view_mode == ViewMode::Source { return; }
         self.sidebar_hovered = false;
         self.sidebar_menu_open = false;
         if self.find_open {
@@ -1711,6 +1743,7 @@ impl State {
     }
 
     pub fn show_outline(&mut self) {
+        if self.view_mode == ViewMode::Source { return; }
         self.sidebar_open = true;
         self.close_find();
         self.sidebar_tab = SidebarTab::Outline;
@@ -1718,6 +1751,7 @@ impl State {
     }
 
     pub fn show_file_view(&mut self, tree: bool) {
+        if self.view_mode == ViewMode::Source { return; }
         self.sidebar_open = true;
         self.close_find();
         self.sidebar_tab = SidebarTab::Files;
@@ -1920,12 +1954,16 @@ impl State {
     }
 
     pub(crate) fn clear_preview_selection(&mut self) {
+        self.preview_dragging = false;
         self.preview_selection = None;
         self.preview_source = None;
     }
 
-    pub fn observe_preview_selection(&mut self, change: &rune::SelectionChange) {
+    pub fn observe_preview_selection(&mut self, change: &rune::SelectionChange, tx: &mut Tx) {
         if let Some(selection) = change.selection().filter(|s| !s.text().is_empty() && !s.truncated) {
+            let released = self.preview_dragging && !change.dragging();
+            self.preview_dragging = change.dragging();
+            if released && self.activate_drag_selection(selection, tx) { return; }
             self.preview_selection = Some((self.doc().id, selection.text().to_owned()));
             self.preview_source = self.exact_preview_fragment(selection);
         } else if self.menu.is_none() {
@@ -1939,14 +1977,8 @@ impl State {
         let mut selected = selection.texts().iter().filter(|t| t.is_selected());
         let node = selected.next()?;
         if selected.next().is_some() { return None; }
-        let key = node.path().split("/typora-markdown/").nth(1)?.split('/').next()?;
+        let index = self.rendered_block_index(node.path())?;
         let blocks = self.blocks();
-        let index = if let Some(index) = key.strip_prefix("edit-block-").and_then(|k| k.parse::<usize>().ok()) {
-            index
-        } else if let Some(index) = key.strip_prefix("heading-").and_then(|k| k.parse::<usize>().ok()) {
-            let offset = self.outline().get(index)?.offset;
-            blocks.iter().position(|r| r.start == offset)?
-        } else { return None; };
         let source = self.doc().text.text.get(blocks.get(index)?.clone())?;
         let rendered = rune_kit::markdown::Rendered::new_with_transform(source, self.markdown_dialect(), &crate::markdown::extensions::transform_with_highlight(source, true, self.markdown_highlight));
         let texts: Vec<_> = rendered.texts().collect();
@@ -1979,7 +2011,9 @@ impl State {
     }
 
     pub fn menu_select_all(&mut self, tx: &mut Tx) {
-        if self.active_selection_range().is_none() && self.view_mode == ViewMode::Live {
+        if self.view_mode == ViewMode::Live && !self.read_only {
+            self.select_live_document(tx);
+        } else if self.view_mode == ViewMode::Live {
             tx.select_all_text("typora-markdown");
             self.status = "已全选文档".into();
         } else { self.edit_select_all(); }
@@ -2003,11 +2037,10 @@ impl State {
     pub fn edit_copy(&mut self, tx: &mut Tx) -> bool {
         // Live copy follows the same selection mapping as explicit copy-as
         // commands. Source input remains literal regardless of preferences.
-        if self.view_mode == ViewMode::Live && (self.active_block_is_rich() || self.active_selection_range().is_none()) && self.has_copy_selection() {
+        if self.view_mode == ViewMode::Live && (self.active_block_is_rich() || self.editing_block.is_none()) && self.has_copy_selection() {
             let markdown = self.copy_source_text();
             if !markdown.is_empty() {
-                let rendered = rune_kit::markdown::Rendered::new_with_transform(&markdown, self.markdown_dialect(), &crate::markdown::extensions::transform_with_highlight(&markdown, true, self.markdown_highlight));
-                let plain = rendered.texts().collect::<Vec<_>>().join("\n");
+                let plain = self.visible_copy_text(&markdown);
                 let doc = self.doc();
                 let root = doc.path.as_deref().and_then(|p| doc_image_root_dir(p, &doc.text.text));
                 let base = root.as_deref().or_else(|| doc.path.as_ref().and_then(|p| p.parent()));
@@ -2134,8 +2167,7 @@ impl State {
         }
         // Use the renderer's visible-text model rather than stripping Markdown
         // delimiters heuristically (which loses escaped punctuation and code).
-        let rendered = rune_kit::markdown::Rendered::new_with_transform(&source, self.markdown_dialect(), &crate::markdown::extensions::transform_with_highlight(&source, true, self.markdown_highlight));
-        let plain = rendered.texts().collect::<Vec<_>>().join("\n");
+        let plain = self.visible_copy_text(&source);
         let count = plain.chars().count();
         tx.copy(plain);
         self.status = format!("已复制为纯文本：{count} 个字符");
