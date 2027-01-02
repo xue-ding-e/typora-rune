@@ -737,6 +737,17 @@ impl State {
             && delta_y > 0.0
     }
 
+    /// Suspend the current live editor before a temporary sidebar query owns
+    /// focus. All sidebar find entry points use this so block and continuous
+    /// document editors resume identically.
+    pub fn begin_sidebar_find(&mut self, tx: &mut Tx) {
+        self.resume_after_find |= self.editing_block.is_some()
+            || self.writing_doc == Some(self.doc().id);
+        self.commit_block();
+        self.find_open = true;
+        tx.focus_when_shown("sidebar-find-input", false);
+    }
+
     pub fn dismiss_sidebar_find(&mut self, tx: &mut Tx) {
         if self.find_bar_open {
             self.status.clear();
@@ -3293,7 +3304,8 @@ impl State {
     pub fn open_find(&mut self, tx: &mut Tx, with_replace: bool) {
         let with_replace = with_replace && !self.read_only;
         self.last_find_was_replace = false;
-        self.resume_after_find |= self.editing_block.is_some();
+        self.resume_after_find |= self.editing_block.is_some()
+            || self.writing_doc == Some(self.doc().id);
         self.commit_block();
         self.search = TextEdit::new("");
         self.find_query.set_selection(0, self.find_query.text.len());

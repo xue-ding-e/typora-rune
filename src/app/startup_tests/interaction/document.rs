@@ -575,3 +575,39 @@ fn source_menus_match_disabled_shortcuts_and_keep_select_all() {
     assert_eq!(rt.state.doc().text.text, "some text");
     assert_eq!(focus(&rt).as_deref(), Some("source-editor"));
 }
+
+#[test]
+fn sidebar_find_restores_an_active_block_editor_after_outline_filter() {
+    let mut rt = edit_paragraph("first\n\nsecond", "first".len());
+    rt.update(|s, tx| {
+        s.sidebar_tab = SidebarTab::Outline;
+        s.sidebar_scroll_y = 0.0;
+        s.begin_sidebar_find(tx);
+    });
+    frame(&mut rt);
+    assert_eq!(focus(&rt).as_deref(), Some("sidebar-find-input"));
+    assert!(rt.state.editing_block.is_none());
+    type_text(&mut rt, "first");
+    press(&mut rt, Key::Escape);
+    assert_eq!(focus(&rt).as_deref(), Some("block-editor"));
+    type_text(&mut rt, "!");
+    assert_eq!(rt.state.current_markdown(), "first!\n\nsecond");
+}
+
+#[test]
+fn sidebar_find_restores_the_continuous_writer_after_file_filter() {
+    let mut rt = desktop(1.25);
+    type_text(&mut rt, "正文");
+    rt.update(|s, tx| {
+        s.sidebar_tab = SidebarTab::Files;
+        s.sidebar_scroll_y = 0.0;
+        s.begin_sidebar_find(tx);
+    });
+    frame(&mut rt);
+    assert_eq!(focus(&rt).as_deref(), Some("sidebar-find-input"));
+    type_text(&mut rt, "没有");
+    press(&mut rt, Key::Escape);
+    assert_eq!(focus(&rt).as_deref(), Some("writing-editor"));
+    type_text(&mut rt, "继续");
+    assert_eq!(rt.state.current_markdown(), "正文继续");
+}

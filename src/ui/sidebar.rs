@@ -85,7 +85,7 @@ pub(crate) fn sidebar_tabs(s: &State, t: &Theme) -> El {
             )
             .on_press(move |s: &mut State, tx: &mut Tx| {
                 if tab == SidebarTab::Find {
-                    tx.focus("sidebar-find-input", false);
+                    s.begin_sidebar_find(tx);
                 } else {
                     s.close_find();
                     s.sidebar_tab = tab;
@@ -306,10 +306,7 @@ fn sidebar_wheel(s: &mut State, ev: rune::WheelEvent, tx: &mut Tx) -> bool {
     }
     if s.sidebar_tab == SidebarTab::Outline {
         // Filter headings in place without changing the document's find query.
-        s.resume_after_find = s.editing_block.is_some();
-        s.commit_block();
-        s.find_open = true;
-        tx.focus_when_shown("sidebar-find-input", false);
+        s.begin_sidebar_find(tx);
     } else {
         s.open_find(tx, false);
     }
