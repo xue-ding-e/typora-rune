@@ -31,7 +31,7 @@ fn plan_indent(text: &str, caret: usize, increase: bool) -> Option<(Range<usize>
     let mut enclosing: Vec<usize> = Vec::new();
     let mut quotes = 0;
     let mut target = None;
-    for (event, range) in Parser::new_ext(text, Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES).into_offset_iter() {
+    for (event, range) in Parser::new_ext(text, Options::ENABLE_TASKLISTS | crate::markdown::table_options()).into_offset_iter() {
         match event {
             Event::Start(Tag::BlockQuote(_)) => quotes += 1,
             Event::End(TagEnd::BlockQuote(_)) => quotes -= 1,
@@ -158,7 +158,7 @@ impl State {
     pub fn trim_line_trailing_spaces(&mut self, tx: &mut Tx) -> bool {
         if self.read_only { return false; }
         let Some((source, caret)) = self.structural_source() else { return false; };
-        let protected: Vec<_> = Parser::new_ext(&source, Options::all()).into_offset_iter()
+        let protected: Vec<_> = Parser::new_ext(&source, crate::markdown::document_options()).into_offset_iter()
             .filter_map(|(event, range)| matches!(event, Event::Start(Tag::CodeBlock(_))).then_some(range))
             .collect();
         let mut output = String::new();

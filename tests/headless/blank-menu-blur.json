@@ -1,0 +1,11 @@
+[
+  { "t": 0.25, "type": "tap", "key": "writing-editor" },
+  { "t": 0.5, "type": "type", "text": "前后" },
+  { "t": 0.75, "type": "key", "name": "Left" },
+  { "t": 1, "type": "tap", "key": "menu-item-0" },
+  { "t": 1.25, "type": "tap", "key": "submenu-export" },
+  { "t": 1.5, "focus": false },
+  { "t": 1.75, "focus": true },
+  { "t": 2, "type": "move", "key": "menu-item-4" },
+  { "t": 2.25, "type": "type", "text": "中" }
+]

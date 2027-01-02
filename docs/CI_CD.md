@@ -9,12 +9,12 @@
 | `Typora-Rune-<版本>-Notices.md` | 随版本提供的第三方声明 |
 | `SHA256SUMS` | 上述文件的 SHA-256 |
 
-Windows 在下载目录运行 `Get-FileHash .\Typora-Rune-*-Windows-x64.exe -Algorithm SHA256`，与 `SHA256SUMS` 中相应的文件行核对。Linux 可执行以下命令。
+Windows 在下载目录运行 `Get-FileHash .\Typora-Rune-*-Windows-x64.exe -Algorithm SHA256`，与 `SHA256SUMS` 中相应的文件行核对。Linux 在只放有本次下载文件的目录执行以下命令。
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
-chmod +x Typora-Rune-v65-Linux-x64
-./Typora-Rune-v65-Linux-x64
+chmod +x ./Typora-Rune-*-Linux-x64
+./Typora-Rune-*-Linux-x64 --version
 ```
 
 ## v65 构建说明
@@ -29,7 +29,7 @@ v65 的 Windows 程序由 Windows 原生 MSVC 工具链构建，Linux 程序使�
 
 ## 发布流程
 
-[CNB 配置](../.cnb.yml)只在推送 `main` 时打包。流水线准备 Linux 工具链和 Windows GNU 交叉编译工具链，再并行执行测试、Linux 构建和 Windows 构建。每个任务使用独立的 Cargo 输出目录。
+[CNB 配置](../.cnb.yml)只在推送 `main` 时打包。准备阶段先用 Python 3.11 运行 `scripts/check_rune.py`，检查框架提交、特性、声明、开发配置和应用版本。随后准备 Linux 工具链和 Windows GNU 交叉编译工具链，再并行执行测试、Linux 构建和 Windows 构建。每个任务使用独立的 Cargo 输出目录。依赖迁移步骤见[升级流程与排障](RUNE_UPGRADE.md)。
 
 [打包脚本](../scripts/package-ci.sh)会在 Linux 上核对版本和 HTML 导出，并检查 Windows 程序的 PE 架构、GUI 子系统和运行库依赖。所有任务成功后，流水线从 [CHANGELOG.md](../CHANGELOG.md) 提取本次更新，创建带构建编号的独立标签并上传附件。
 

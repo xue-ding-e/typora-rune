@@ -1,0 +1,5 @@
+[
+  { "t": 0.2, "type": "tap", "key": "writing-editor" },
+  { "t": 0.4, "type": "type", "text": "Hello 你好" },
+  { "t": 0.95, "type": "tap", "key": "footer-word-count" }
+]

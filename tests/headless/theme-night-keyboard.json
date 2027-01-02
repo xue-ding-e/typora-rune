@@ -1,0 +1,7 @@
+[
+  { "t": 0.25, "type": "key", "name": "t", "alt": true },
+  { "t": 0.5, "type": "key", "name": "Home" },
+  { "t": 0.75, "type": "key", "name": "Down" },
+  { "t": 1, "type": "key", "name": "Down" },
+  { "t": 1.25, "type": "key", "name": "Enter" }
+]

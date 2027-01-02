@@ -1,0 +1,10 @@
+[
+  { "t": 0.25, "type": "tap", "key": "writing-editor" },
+  { "t": 0.5, "type": "type", "text": "前后" },
+  { "t": 0.75, "type": "key", "name": "Left" },
+  { "t": 1, "type": "key", "name": "w", "cmd": true },
+  { "t": 1.25, "focus": false },
+  { "t": 1.5, "focus": true },
+  { "t": 1.75, "type": "key", "name": "Escape" },
+  { "t": 2, "type": "type", "text": "中" }
+]

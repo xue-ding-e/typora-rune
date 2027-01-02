@@ -4,7 +4,7 @@ Typora Rune 是一款用 Rust 和 [Rune](https://github.com/anomalyco/rune) 构�
 
 **[下载最新版本](https://github.com/xue-ding-e/typora-rune/releases/latest)**　·　[CNB 下载](https://cnb.cool/xue-ding-e/typora-rune/-/releases)　·　[快速入门](fixtures/quick-start.md)　·　[更新记录](CHANGELOG.md)　·　[反馈问题](https://github.com/xue-ding-e/typora-rune/issues)
 
-![Typora Rune v65 的深墨主题，左侧是章节大纲，右侧是带插画和任务清单的游记](docs/images/editor-v65.png)
+![GitHub 默认主题下的示例工作区和游记](docs/images/github-v66.png)
 
 ## 开始写作
 
@@ -12,12 +12,21 @@ Typora Rune 是一款用 Rust 和 [Rune](https://github.com/anomalyco/rune) 构�
 
 第一次启动会打开空白文档。直接输入文字，按 `Ctrl+S` 保存，或按 `Ctrl+Shift+O` 打开一个已有的 Markdown 文件夹。想试试上图中的游记，可以打开仓库中的[示例工作区](fixtures/workspace-demo)。
 
+新配置默认使用 [GitHub](docs/images/github-v66.png)。要使用深色界面，请在“主题”中选择 [Night](docs/images/night-v66.png)。已有的 `theme=night` 或 `theme=night.css` 配置会直接恢复 Night。v65 的深墨、素白等配色仍可在“主题 → 旧版配色”找到。
+
+点击[文件菜单](docs/images/night-file-v66.png)后，可沿菜单栏左右移动指针切换分组。按 `Esc` 逐层退出，或切换到其他程序收起菜单。再切回编辑器可以在原位置接着输入。
+
 | 要做的事 | 操作 |
 | --- | --- |
 | 在当前文档查找 | 在“文件”列表顶部向上滚动，或按 `Ctrl+F` |
 | 只筛选标题 | 点击“大纲”，在列表顶部向上滚动，输入标题中的文字 |
 | 退出侧栏查找 | 向下滚动一次，或按 `Esc` |
+| 查看文档摘要或使用文件树 | `Ctrl+Shift+2` 或 `Ctrl+Shift+3` |
+| 在文件树中展开目录或收起目录 | `→` 或 `←`，选中文件后按 `F2` 重命名 |
+| 按文件名快速打开 | `Ctrl+P` |
 | 搜索整个工作区 | `Ctrl+Shift+F` |
+| 在快速打开或工作区搜索中选择结果 | `↑`、`↓` 或 `Page Up`、`Page Down`，按 `Enter` 打开 |
+| 找上一个匹配 | `Shift+Enter` 或 `Shift+F3` |
 | 在实时预览和源码之间切换 | `Ctrl+/` |
 | 重新打开刚关闭的文档 | `Ctrl+Shift+T` |
 
@@ -27,12 +36,12 @@ Typora Rune 是一款用 Rust 和 [Rune](https://github.com/anomalyco/rune) 构�
 
 - **编辑**　支持行内样式、标题、列表、任务、表格、代码块、链接、图片、公式和 Mermaid 图表。点击段落即可编辑，复杂语法可以直接修改源码。
 - **文档**　支持文件树、最近访问、草稿恢复、查找替换、正则匹配和未保存确认。草稿存放在本机，重要修改请及时保存到原文件。
-- **阅读**　提供深墨、素白、暖纸、青苇和浅蓝五套主题，可调整正文字体、字号和行距。
+- **阅读**　提供 GitHub、Newsprint、Night、Pixyll 和 Whitey，可调整正文字体、字号和行距。点击右下角词数查看统计。
 - **导出**　HTML 支持嵌入本地图片、MathML 和 SVG 图表。导出 PDF 需要本机安装 Edge 或 Chrome。Word 和 EPUB 导出需要带内嵌数据的 [Pandoc](https://pandoc.org/installing.html)。
 
 ## 从源码运行
 
-Windows 开发环境需要 Rustup、MSVC C++ 生成工具和 Windows SDK。工具链和依赖版本见 [rust-toolchain.toml](rust-toolchain.toml) 与 [Cargo.lock](Cargo.lock)。
+Windows 开发环境需要 Rustup、MSVC C++ 生成工具和 Windows SDK。工具链和依赖版本见 [rust-toolchain.toml](rust-toolchain.toml) 与 [Cargo.lock](Cargo.lock)。Rune 使用固定的 Git 提交，首次构建需要下载依赖。升级框架请先读[升级流程与排障](docs/RUNE_UPGRADE.md)。
 
 ```powershell
 git clone https://github.com/xue-ding-e/typora-rune.git

@@ -1,7 +1,7 @@
 # Typora Rune · Third-party notices
 
 The following notices apply to the listed third-party components and data.
-The editor uses [Rune](https://github.com/anomalyco/rune/tree/5829e585e00e5fc57e385350ac45af458e11abe5) and the dependencies pinned in [Cargo.lock](Cargo.lock).
+The editor uses [Rune](https://github.com/anomalyco/rune/tree/a100aaa3eccaf52a2f2d80e982a08c2139c0252d) and the dependencies pinned in [Cargo.lock](Cargo.lock).
 Identical license texts are grouped. Upstream paths in quoted notices refer to the upstream project.
 
 The book and sunrise icon is original to this project. The example illustration

@@ -482,8 +482,8 @@ fn native_menu_items() -> Vec<MenuItem<State>> {
             "view-source",
             "View",
             "cmd+slash",
-            |s, _| {
-                s.toggle_source();
+            |s, tx| {
+                s.toggle_source(tx);
             },
         ),
         item(
@@ -542,6 +542,11 @@ fn native_menu_items() -> Vec<MenuItem<State>> {
             s.sidebar_tab = SidebarTab::Outline;
         }),
         // ── Theme ──────────────────────────────────────────────────────
+        item("GitHub", "theme-github", "Theme", "", |s, _| s.set_theme(crate::theme::ThemeName::GitHub)),
+        item("Newsprint", "theme-newsprint", "Theme", "", |s, _| s.set_theme(crate::theme::ThemeName::Newsprint)),
+        item("Night", "theme-night", "Theme", "", |s, _| s.set_theme(crate::theme::ThemeName::Night)),
+        item("Pixyll", "theme-pixyll", "Theme", "", |s, _| s.set_theme(crate::theme::ThemeName::Pixyll)),
+        item("Whitey", "theme-whitey", "Theme", "", |s, _| s.set_theme(crate::theme::ThemeName::Whitey)),
         item(crate::theme::ThemeName::Pearl.label(), "theme-pearl", "Theme", "", |s, _| s.set_theme(crate::theme::ThemeName::Pearl)),
         item(crate::theme::ThemeName::Parchment.label(), "theme-parchment", "Theme", "", |s, _| s.set_theme(crate::theme::ThemeName::Parchment)),
         item(crate::theme::ThemeName::Ink.label(), "theme-ink", "Theme", "", |s, _| s.set_theme(crate::theme::ThemeName::Ink)),

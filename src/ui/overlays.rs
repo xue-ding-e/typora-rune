@@ -7,6 +7,7 @@ where
     row()
         .key(key)
         .role("button")
+        .focusable(true)
         .label(label.to_string())
         .px(16.0)
         .h(30.0)
@@ -61,7 +62,8 @@ pub(crate) fn emoji_overlay(s: &State, t: &Theme) -> El {
             .hover_fill(t.overlay_hover).cursor(Cursor::Pointer).child(text(*name).font(FONT_SMALL).color(t.overlay_text))
             .on_press(move |s: &mut State| { s.emoji_group = idx; s.emoji_query = rune::TextEdit::new(""); s.emoji_page = 0; }));
     }
-    let mut card = col().key("emoji-dialog").role("dialog").label("表情与符号")
+    let mut card = col().key("emoji-dialog").role("dialog")
+        .modal_tx(true, State::dismiss_dialog).label("表情与符号")
         .w(540.0).padding(20.0).gap(10.0).fill(t.overlay_bg).border(1.0, t.overlay_border).radius(8.0)
         .child(text("表情与符号").font(TextStyle::new(20.0, 700.0)).color(t.overlay_text))
         .child(text_input(&s.emoji_query, find_input_style(t)).key("emoji-search").label("搜索表情名称")
@@ -79,7 +81,8 @@ pub(crate) fn emoji_overlay(s: &State, t: &Theme) -> El {
 
 pub(crate) fn rich_link_overlay(s: &State, t: &Theme) -> El {
     let Some(dialog) = s.link_dialog.as_ref() else { return col(); };
-    let mut card = col().key("link-dialog").role("dialog").label("超链接")
+    let mut card = col().key("link-dialog").role("dialog")
+        .modal_tx(false, State::dismiss_dialog).label("超链接")
         .w(440.0).padding(24.0).gap(12.0).fill(t.overlay_bg).border(1.0, t.overlay_border).radius(8.0)
         .child(text("超链接").font(TextStyle::new(20.0, 700.0)).color(t.overlay_text))
         .child(text_input(&dialog.url, find_input_style(t)).key("link-url").label("链接地址")
@@ -102,6 +105,7 @@ pub(crate) fn rename_overlay(s: &State, t: &Theme) -> El {
     let mut card = col()
         .key("rename-dialog")
         .role("dialog")
+        .modal_tx(false, State::dismiss_dialog)
         .label("重命名文件")
         .w(440.0)
         .padding(24.0)
@@ -148,9 +152,7 @@ pub(crate) fn rename_overlay(s: &State, t: &Theme) -> El {
             .justify_end()
             .gap(8.0)
             .pt(4.0)
-            .child(modal_button(t, "rename-cancel", "取消", false, |s, _| {
-                s.cancel_rename()
-            }))
+            .child(modal_button(t, "rename-cancel", "取消", false, State::dismiss_dialog))
             .child(modal_button(
                 t,
                 "rename-confirm",
@@ -198,6 +200,7 @@ pub(crate) fn delete_overlay(s: &State, t: &Theme) -> El {
             col()
                 .key("delete-dialog")
                 .role("dialog")
+                .modal_tx(false, State::dismiss_dialog)
                 .label("删除文件确认")
                 .w(440.0)
                 .padding(24.0)
@@ -224,9 +227,7 @@ pub(crate) fn delete_overlay(s: &State, t: &Theme) -> El {
                         .justify_end()
                         .gap(8.0)
                         .pt(4.0)
-                        .child(modal_button(t, "delete-cancel", "取消", false, |s, _| {
-                            s.cancel_delete()
-                        }))
+                        .child(modal_button(t, "delete-cancel", "取消", false, State::dismiss_dialog))
                         .child(modal_button(
                             t,
                             "delete-confirm",
@@ -258,6 +259,7 @@ pub(crate) fn image_create_overlay(s: &State, t: &Theme) -> El {
             col()
                 .key("image-create-dialog")
                 .role("dialog")
+                .modal_tx(false, State::dismiss_dialog)
                 .label("创建图片目录确认")
                 .w(470.0)
                 .padding(24.0)
@@ -289,7 +291,7 @@ pub(crate) fn image_create_overlay(s: &State, t: &Theme) -> El {
                             "image-create-cancel",
                             "取消",
                             false,
-                            |s, _| s.cancel_image_create(),
+                            State::dismiss_dialog,
                         ))
                         .child(modal_button(
                             t,
@@ -317,6 +319,7 @@ pub(crate) fn revert_overlay(t: &Theme) -> El {
             col()
                 .key("revert-dialog")
                 .role("dialog")
+                .modal_tx(false, State::dismiss_dialog)
                 .label("恢复文档确认")
                 .w(450.0)
                 .padding(24.0)
@@ -341,9 +344,7 @@ pub(crate) fn revert_overlay(t: &Theme) -> El {
                         .justify_end()
                         .gap(8.0)
                         .pt(4.0)
-                        .child(modal_button(t, "revert-cancel", "取消", false, |s, _| {
-                            s.cancel_revert()
-                        }))
+                        .child(modal_button(t, "revert-cancel", "取消", false, State::dismiss_dialog))
                         .child(modal_button(t, "revert-confirm", "恢复", true, |s, tx| {
                             s.confirm_revert(tx)
                         })),
@@ -388,6 +389,7 @@ pub(crate) fn close_overlay(s: &State, t: &Theme) -> El {
             col()
                 .key("close-document-dialog")
                 .role("dialog")
+                .modal_tx(false, State::dismiss_dialog)
                 .label(heading)
                 .w(470.0)
                 .padding(24.0)
@@ -494,6 +496,7 @@ pub(crate) fn properties_overlay(s: &State, t: &Theme) -> El {
             col()
                 .key("properties-dialog")
                 .role("dialog")
+                .modal_tx(true, State::dismiss_dialog)
                 .label("文件属性")
                 .w(540.0)
                 .padding(24.0)
@@ -526,9 +529,7 @@ pub(crate) fn properties_overlay(s: &State, t: &Theme) -> El {
                             "properties-close",
                             "关闭",
                             true,
-                            |s, _| {
-                                s.properties_doc = None;
-                            },
+                            State::dismiss_dialog,
                         )),
                 ),
         )
@@ -575,7 +576,7 @@ pub(crate) fn workspace_search_overlay(s: &State, t: &Theme, width: f32, height:
                 .pl(4.0),
         );
     } else {
-        for (idx, hit) in hits.iter().take(120).enumerate() {
+        for (idx, hit) in hits.iter().enumerate() {
             let doc_index = hit.doc_index;
             let title = hit.doc_title.clone();
             let line_no = hit.line;
@@ -593,6 +594,7 @@ pub(crate) fn workspace_search_overlay(s: &State, t: &Theme, width: f32, height:
                     .radius(4.0)
                     .cursor(Cursor::Pointer)
                     .hit()
+                    .fill(if idx == s.result_index { t.file_active_bg } else { Color::TRANSPARENT })
                     .hover_fill(t.overlay_hover)
                     .child(
                         col()
@@ -643,6 +645,7 @@ pub(crate) fn workspace_search_overlay(s: &State, t: &Theme, width: f32, height:
             col()
                 .key("workspace-search-panel")
                 .role("dialog")
+                .modal_tx(true, State::dismiss_dialog)
                 .label("搜索工作区")
                 .w(panel_w)
                 .h(panel_h)
@@ -670,7 +673,7 @@ pub(crate) fn workspace_search_overlay(s: &State, t: &Theme, width: f32, height:
                             "workspace-search-close",
                             "关闭",
                             false,
-                            |s, _| s.close_workspace_search(),
+                            State::dismiss_dialog,
                         )),
                 )
                 .child(
@@ -689,7 +692,9 @@ pub(crate) fn workspace_search_overlay(s: &State, t: &Theme, width: f32, height:
                     .border(1.0, t.overlay_border)
                     .color(t.code_text)
                     .on_edit(|s: &mut State| &mut s.workspace_search_query)
+                    .on_input_key(State::result_key)
                     .on_input_change(|s: &mut State, _tx: &mut Tx| {
+                        s.result_index = 0;
                         let count = s.workspace_search_hits().len();
                         s.status = if s.workspace_search_query.text.trim().is_empty() {
                             "工作区搜索：输入关键词".into()
@@ -698,15 +703,15 @@ pub(crate) fn workspace_search_overlay(s: &State, t: &Theme, width: f32, height:
                         };
                     })
                     .on_submit(|s: &mut State, tx: &mut Tx| {
-                        if let Some(first) = s.workspace_search_hits().first() {
-                            s.open_workspace_search_hit(first.doc_index, first.line, tx);
+                        if let Some(hit) = s.workspace_search_hits().get(s.result_index) {
+                            s.open_workspace_search_hit(hit.doc_index, hit.line, tx);
                         }
                     }),
                 )
                 .child(row().gap(6.0)
-                    .child(find_button(t, "workspace-search-case", "区分大小写", "Aa", s.workspace_search_case_sensitive, |s, _| s.workspace_search_case_sensitive = !s.workspace_search_case_sensitive))
-                    .child(find_button(t, "workspace-search-word", "全词匹配", "Ab", s.workspace_search_whole_word, |s, _| s.workspace_search_whole_word = !s.workspace_search_whole_word))
-                    .child(find_button(t, "workspace-search-regex", "正则表达式", ".*", s.workspace_search_regex, |s, _| s.workspace_search_regex = !s.workspace_search_regex)))
+                    .child(find_button(t, "workspace-search-case", "区分大小写", "Aa", s.workspace_search_case_sensitive, |s, tx| { s.workspace_search_case_sensitive = !s.workspace_search_case_sensitive; s.result_index = 0; tx.focus("workspace-search-input", false); }))
+                    .child(find_button(t, "workspace-search-word", "全词匹配", "Ab", s.workspace_search_whole_word, |s, tx| { s.workspace_search_whole_word = !s.workspace_search_whole_word; s.result_index = 0; tx.focus("workspace-search-input", false); }))
+                    .child(find_button(t, "workspace-search-regex", "正则表达式", ".*", s.workspace_search_regex, |s, tx| { s.workspace_search_regex = !s.workspace_search_regex; s.result_index = 0; tx.focus("workspace-search-input", false); })))
                 .child(text(summary).font(FONT_SMALL).color(t.footer_text))
                 .child(results),
         )
@@ -748,6 +753,7 @@ pub(crate) fn quick_open_overlay(s: &State, t: &Theme, width: f32, height: f32) 
                 .radius(4.0)
                 .cursor(Cursor::Pointer)
                 .hit()
+                .fill(if hit_idx == s.result_index { t.file_active_bg } else { Color::TRANSPARENT })
                 .hover_fill(t.overlay_hover)
                 .child(
                     col()
@@ -787,6 +793,7 @@ pub(crate) fn quick_open_overlay(s: &State, t: &Theme, width: f32, height: f32) 
             col()
                 .key("quick-open-panel")
                 .role("dialog")
+                .modal_tx(true, State::dismiss_dialog)
                 .label("快速打开")
                 .w(panel_w)
                 .h(panel_h)
@@ -810,7 +817,7 @@ pub(crate) fn quick_open_overlay(s: &State, t: &Theme, width: f32, height: f32) 
                             "quick-open-close",
                             "关闭",
                             false,
-                            |s, _| s.close_quick(),
+                            State::dismiss_dialog,
                         )),
                 )
                 .child(
@@ -826,13 +833,15 @@ pub(crate) fn quick_open_overlay(s: &State, t: &Theme, width: f32, height: f32) 
                         .border(1.0, t.overlay_border)
                         .color(t.code_text)
                         .on_edit(|s: &mut State| &mut s.quick_query)
+                        .on_input_key(State::result_key)
                         .on_input_change(|s: &mut State, _tx: &mut Tx| {
+                            s.result_index = 0;
                             let count = s.quick_open_results().len();
                             s.status = format!("快速打开：{count} 个匹配");
                         })
                         .on_submit(|s: &mut State, tx: &mut Tx| {
-                            if let Some(first) = s.quick_open_results().into_iter().next() {
-                                s.open_quick_result(&first, tx);
+                            if let Some(hit) = s.quick_open_results().get(s.result_index) {
+                                s.open_quick_result(hit, tx);
                             }
                         }),
                 )
@@ -842,13 +851,14 @@ pub(crate) fn quick_open_overlay(s: &State, t: &Theme, width: f32, height: f32) 
 }
 
 pub(crate) fn word_count_overlay(s: &State, t: &Theme) -> El {
-    let source = &s.doc().text.text;
-    let words = word_count(source);
+    let source = s.current_markdown();
+    let words = word_count(&source);
     let chars = source.chars().count();
     let nonspace = source.chars().filter(|c| !c.is_whitespace()).count();
     let lines = source.lines().count();
     let reading_minutes = words.div_ceil(200);
-    let mut card = col().key("word-count-dialog").role("dialog").label("字数统计")
+    let mut card = col().key("word-count-dialog").role("dialog")
+        .modal_tx(true, State::dismiss_dialog).label("字数统计")
         .w(360.0).padding(24.0).gap(14.0).fill(t.overlay_bg).radius(8.0)
         .child(text("字数统计").font(TextStyle::new(20.0, 700.0)).color(t.overlay_text));
     for (label, value) in [
@@ -859,9 +869,8 @@ pub(crate) fn word_count_overlay(s: &State, t: &Theme) -> El {
             .child(text(label).font(FONT_OVERLAY).color(t.overlay_text))
             .child(text(value.to_string()).font(FONT_OVERLAY).color(t.overlay_text)));
     }
-    card = card.child(row().justify_end().child(modal_button(t, "word-count-close", "关闭", true, |s, _| s.word_count_open = false).focusable(true).focus_on_press()));
+    card = card.child(row().justify_end().child(modal_button(t, "word-count-close", "关闭", true, State::dismiss_dialog).focus_on_press()));
     col().key("word-count-backdrop").absolute(0.0, 0.0).w_full().h_full().center()
-        .on_escape(|s: &mut State, _| s.word_count_open = false)
         .fill(Color::BLACK.alpha(0.35)).paint_order(210).hit()
         .on_press(|_: &mut State, _tx: &mut Tx| {}).on_wheel(|_: &mut State, _, _| true)
         .child(card)
@@ -882,6 +891,9 @@ pub(crate) fn about_overlay(t: &Theme) -> El {
         .child(
             col()
                 .key("about-card")
+                .role("dialog")
+                .modal_tx(true, State::dismiss_dialog)
+                .label("关于 Typora Rune")
                 .w(470.0)
                 .padding(30.0)
                 .gap(10.0)
@@ -927,7 +939,9 @@ pub(crate) fn about_overlay(t: &Theme) -> El {
                 .child(
                     row().w_full().justify_end().pt(8.0).child(
                         row()
+                            .key("about-close")
                             .role("button")
+                            .focusable(true)
                             .label("关闭")
                             .px(16.0)
                             .h(30.0)
@@ -936,7 +950,7 @@ pub(crate) fn about_overlay(t: &Theme) -> El {
                             .fill(t.file_active_border)
                             .cursor(Cursor::Pointer)
                             .child(text("关闭").font(FONT_OVERLAY).color(Color::WHITE))
-                            .on_press(|s: &mut State| s.about_open = false),
+                            .on_press(State::dismiss_dialog),
                     ),
                 ),
         )

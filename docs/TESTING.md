@@ -1,29 +1,48 @@
 # 测试方法
 
-## Rust 测试
+## 依赖和 Rust 测试
+
+升级 Rune 前后先从仓库根目录运行版本检查。使用 Python 3.11 以上，命令名按本机环境选择 `python` 或 `python3`。如何选择目标提交、刷新锁文件、处理失败见[升级流程与排障](RUNE_UPGRADE.md)。
 
 ```sh
+python scripts/check_rune.py
+python -B -m unittest discover -s tests -p test_rune_check.py
+cargo check --locked --all-targets
+cargo check --locked --all-targets --all-features
 cargo test --locked
+cargo test --locked -- rune_ mermaid_export
+cargo test --locked interaction::
 cargo test --locked sidebar_
 cargo test --locked help_menu_uses_project_links_and_local_guides
 ```
 
-`src/app/startup_tests.rs` 使用 Rune 运行时派发点击、键盘、输入法和滚轮事件。`src/app/tests.rs` 主要覆盖文档、持久化、工作区和编辑操作。解析与导出模块也有独立测试。测试用临时配置目录和文档，不需要载入个人资料。
+`tests/test_rune_check.py` 在临时副本中注入平台依赖别名、过期补丁、传递依赖和离线锁定不一致，确认四种错误都会被拒绝。`src/app/startup_tests.rs` 使用 Rune 运行时派发点击、键盘、输入法和滚轮事件。`src/app/tests.rs` 主要覆盖文档、持久化、工作区和编辑操作。解析与导出模块也有独立测试。测试用临时配置目录和文档，不需要载入个人资料。
 
 ## 截图和交互回归
 
 ```sh
 cargo build --locked
 python scripts/headless_e2e.py
+python scripts/headless_e2e.py --matrix
 ```
 
-运行工具需要 Python 3 和可供 Rune 使用的图形后端。Linux 与 macOS 也可用 `./scripts/headless-e2e.sh`。调试构建支持事件文件，正式构建忽略这些参数。
+运行工具需要 Python 3 和可供 Rune 使用的图形后端。Linux 与 macOS 也可用 `./scripts/headless-e2e.sh`。必须先构建调试程序，单独运行 `cargo test` 不会更新回放程序。默认 release 构建忽略开发参数。不要使用 Python 的 `-O`，它会关闭断言。
 
 ```sh
+python scripts/headless_e2e.py rune-markdown profile-night-draft blank-menu-escape
+python scripts/headless_e2e.py menu-hover-forward menu-hover-reverse menu-submenu-blur blank-menu-blur
+python scripts/headless_e2e.py theme-github-default theme-night-file profile-night-existing profile-night-draft
+python scripts/headless_e2e.py tree-nested-reveal tree-nested-create compact-replace compact-export
 python scripts/headless_e2e.py sidebar-files-find sidebar-files-dismiss sidebar-outline-find sidebar-outline-dismiss
 ```
 
-工具在 Cargo 目标目录中的 `headless-e2e` 写入 PNG、元素树和日志。每次测试使用临时副本执行文件对话框、插图和重命名。默认视口为 2115 × 1225，默认采集时间在最后一个事件之后。可通过 `HEADLESS_WIDTH`、`HEADLESS_HEIGHT` 和 `HEADLESS_AT` 调整。
+工具在 Cargo 目标目录中的 `headless-e2e` 写入 PNG、元素树和日志。每个脚本单独复制示例文件并创建临时配置目录。使用 `--rune-scene restored` 的场景从该目录加载偏好和草稿。带 `-restart` 的产物来自第二次启动。文件对话框由回放脚本提供返回值，原生系统窗口单独验证。
+
+`rune-markdown` 在临时指南中写入中文、单/双波浪线、紧跟正文的表格与 `<BR />`。它使用 `--rune-scene=guide`，并在 `--` 后追加易混淆的参数。结果必须包含正确标题、独立段落和已换行的单元格。回放工具直接读取调试程序生成的树，同时验证视口、缩放和 PNG 文件。
+
+普通场景使用 2115 × 1225 的逻辑视口，`compact-` 场景在 860 × 560、125% 缩放下运行。可用 `HEADLESS_WIDTH`、`HEADLESS_HEIGHT`、`HEADLESS_SCALE` 和 `HEADLESS_AT` 调整。固定坐标脚本依赖对应的基准视口。脚本结束后检查焦点、可交互的控件、颜色或写盘内容。新脚本需要在 `verify` 中提供结果断言，否则运行失败。
+
+`--matrix` 使用固定的 1040 × 790 逻辑视口，在 125%、150%、200% 缩放下分别回放 `SCALE_CASES` 中的 32 个场景，覆盖菜单切换、失焦、选区、主题恢复、嵌套目录、查找替换和 Markdown 排版。每档的 PNG、元素树和日志分别保存在 `headless-e2e/scale-1.25`、`scale-1.5` 和 `scale-2`。
 
 ## 桌面验证
 

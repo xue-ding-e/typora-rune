@@ -5,8 +5,9 @@
 ```sh
 cargo build --locked
 python scripts/headless_e2e.py
+python scripts/headless_e2e.py --matrix
 ```
 
-也可以只运行指定场景，例如 `python scripts/headless_e2e.py sidebar-outline-find sidebar-outline-dismiss`。
+也可以只运行指定场景，例如 `python scripts/headless_e2e.py rune-markdown sidebar-outline-find sidebar-outline-dismiss`。新增回放必须在 `scripts/headless_e2e.py` 的 `verify` 中断言结果。空事件列表可用于验证初始渲染，例如 `rune-markdown` 还会检查场景参数、中文标题和表格换行。
 
-测试工具复制示例文件到临时工作区。重命名和插图场景只修改临时副本。截图、界面元素树与日志位于 Cargo 目标目录的 `headless-e2e/`。详见[测试方法](../docs/TESTING.md)。
+每条回放使用独立的临时工作区和配置。重命名、新建、插图和另存为只使用临时副本。跨进程测试会再次启动编辑器，确认主题和草稿确实从磁盘读回。截图、界面元素树与日志位于 Cargo 目标目录的 `headless-e2e/`。使用 `--matrix` 可单独复测三档显示缩放。详见[测试方法](../docs/TESTING.md)。

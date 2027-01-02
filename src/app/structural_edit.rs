@@ -103,6 +103,7 @@ impl State {
     pub(super) fn structural_source(&self) -> Option<(String, usize)> {
         let mut text = self.doc().text.text.clone();
         let caret = if let Some(range) = self.block_range.clone() {
+            text.get(range.clone())?;
             if self.active_block_is_rich() {
                 let (source, _, focus) = crate::markdown::blocks::markdown_from_rich_edit_with_selection(&self.block_visual);
                 let pos = range.start + focus.min(source.len());
@@ -126,25 +127,7 @@ impl State {
         doc.text.set_selection(caret, caret);
         doc.dirty = true;
         if restore_block {
-            if let Some((index, range)) = self.blocks().into_iter().enumerate()
-                .find(|(_, r)| r.start <= caret && caret <= r.end)
-            {
-                if self.activate_block(index) {
-                    let local = caret - range.start;
-                    if self.active_block_is_rich() {
-                        // Convert the prefix using the same Markdown rich model.
-                        // If a partial delimiter cannot round-trip, leave the
-                        // normal end caret rather than splitting a character.
-                        if let Some(prefix) = self.block_edit.text.get(..local).filter(|p| can_edit_as_rich(p)) {
-                            let visible = markdown_to_rich_edit(prefix).text.len().min(self.block_visual.text.len());
-                            if self.block_visual.text.is_char_boundary(visible) { self.block_visual.set_selection(visible, visible); }
-                        }
-                    } else {
-                        self.block_edit.set_selection(local, local);
-                    }
-                    tx.focus_when_shown("block-editor", false);
-                }
-            }
+            self.resume_live_selection(tx);
         }
         self.observe_history();
         self.sync_title(tx);

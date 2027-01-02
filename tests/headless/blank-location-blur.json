@@ -1,0 +1,10 @@
+[
+  { "t": 0.25, "type": "tap", "key": "writing-editor" },
+  { "t": 0.5, "type": "type", "text": "前后" },
+  { "t": 0.75, "type": "key", "name": "Left" },
+  { "t": 1, "type": "move", "x": 80, "y": 320 },
+  { "t": 1.25, "type": "tap", "key": "sidebar-location" },
+  { "t": 1.5, "focus": false },
+  { "t": 1.75, "focus": true },
+  { "t": 2, "type": "type", "text": "中" }
+]

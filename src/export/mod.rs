@@ -6,6 +6,7 @@
 pub mod html;
 pub mod pdf;
 pub mod highlight;
+mod style;
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -135,6 +136,13 @@ fn math_html(tex: &str, display: bool) -> String {
     format!("<span class=\"{class}\">{}</span>", result.mathml)
 }
 
+fn mermaid_svg(source: &str, dark: bool) -> Option<String> {
+    // A rounded SVG scale can push paths outside the tight viewBox. Export
+    // intrinsic geometry and let the page's max-width fit the entire image.
+    let style = rune_mermaid::DiagramStyle::neutral(dark).min_scale(1.0);
+    rune_mermaid::render_svg_bare(source, &style)
+}
+
 fn render_events<'a>(events: impl Iterator<Item = (rune_markdown::Event<'a>, std::ops::Range<usize>)>, ctx: &HtmlContext<'_>) -> String {
     use rune_markdown::{Alignment, BlockQuoteKind, CodeBlockKind, Event, Tag, TagEnd};
     let mut out = String::new();
@@ -159,10 +167,20 @@ fn render_events<'a>(events: impl Iterator<Item = (rune_markdown::Event<'a>, std
                     // editor emits a static SVG. Embed as an image to prevent
                     // SVG content from becoming active HTML in exported files.
                     let diagram = if lang.eq_ignore_ascii_case("mermaid") {
-                        rune_mermaid::render_svg_bare(body, &rune_mermaid::DiagramStyle::neutral(ctx.dark))
+                        mermaid_svg(body, ctx.dark)
                     } else { None };
                     if let Some(svg) = diagram {
-                        let _ = write!(out, "<figure class=\"mermaid-diagram\"><img alt=\"Mermaid diagram\" src=\"data:image/svg+xml;base64,{}\"></figure>", base64(svg.as_bytes()));
+                        let _ = write!(out, "<figure class=\"mermaid-diagram\"><img alt=\"Mermaid diagram\" src=\"data:image/svg+xml;base64,{}\">", base64(svg.as_bytes()));
+                        // A successful render can still omit unsupported statements.
+                        let skipped = rune_mermaid::skipped_statements(body);
+                        if !skipped.is_empty() {
+                            out.push_str("<figcaption>Mermaid 未绘制以下语句：<ul>");
+                            for item in skipped {
+                                let _ = write!(out, "<li>第 {} 行：<code>{}</code></li>", item.line, escape_html(&item.statement));
+                            }
+                            out.push_str("</ul></figcaption>");
+                        }
+                        out.push_str("</figure>");
                     } else {
                         let class = if lang.is_empty() { String::new() } else { format!(" class=\"language-{}\"", escape_attr(lang)) };
                         let _ = write!(out, "<pre><code{class}>{}</code></pre>", highlight_code(body.trim_end_matches('\n'), lang));
@@ -305,7 +323,8 @@ fn render_events<'a>(events: impl Iterator<Item = (rune_markdown::Event<'a>, std
             Event::HardBreak => out.push_str("<br>\n"),
             Event::InlineHtml(value) | Event::Html(value) => {
                 // Never interpret arbitrary user HTML; permit exact formatting tags only.
-                if matches!(value.as_ref(), "<u>" | "</u>" | "<mark>" | "</mark>" | "<sub>" | "</sub>" | "<sup>" | "</sup>" | "<br>" | "<br/>") { out.push_str(&value); }
+                if crate::markdown::is_html_break(&value) { out.push_str("<br>"); }
+                else if matches!(value.as_ref(), "<u>" | "</u>" | "<mark>" | "</mark>" | "<sub>" | "</sub>" | "<sup>" | "</sup>") { out.push_str(&value); }
                 else if !value.starts_with("<!--") { out.push_str(&escape_html(&value)); }
             }
             _ => {}
@@ -316,7 +335,7 @@ fn render_events<'a>(events: impl Iterator<Item = (rune_markdown::Event<'a>, std
 
 fn parser_options() -> rune_markdown::Options {
     use rune_markdown::Options;
-    Options::all() - Options::ENABLE_SMART_PUNCTUATION - Options::ENABLE_HEADING_ATTRIBUTES
+    crate::markdown::document_options() - Options::ENABLE_SMART_PUNCTUATION - Options::ENABLE_HEADING_ATTRIBUTES
 }
 
 fn render_document(source: &str, base: Option<&Path>, hard_breaks: bool, dark: bool, auto_links: bool, markdown_highlight: bool) -> String {
@@ -471,128 +490,27 @@ fn highlight_code(code: &str, lang: &str) -> String {
     out
 }
 
-fn theme_css(dark: bool) -> &'static str {
-    if dark {
-        r#"
-:root{color-scheme:dark}
-html{background:#2D343B}
-body{margin:0;background:#2D343B;color:#CCD7DC;font:400 16px/1.65 "Segoe UI","Microsoft YaHei UI","Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
-article{max-width:1000px;margin:0 auto;padding:44px 40px 96px}
-h1,h2,h3,h4,h5,h6{color:#EDF3F3;line-height:1.25;margin:1.2em 0 .6em}
-h1{font-size:40px;font-weight:400;line-height:44px;letter-spacing:-1.5px;margin-top:0}
-h2{font-size:26px;font-weight:700;line-height:30px;letter-spacing:-1px;margin-top:34px}
-h3{font-size:18.7px;font-weight:700;line-height:24px;letter-spacing:-1px;margin-top:30px}
-h4{font-size:17.9px;font-weight:400;line-height:22px;margin-top:24px}
-h5{font-size:15.5px;font-weight:700;line-height:20px}
-h6{font-size:14.9px;font-weight:400;line-height:16px;color:#9DACB3}
-p{margin:0 0 24px}
-a{color:#8BDBCC;text-decoration:underline;text-decoration-color:rgba(224,224,224,.45);text-underline-offset:3px}
-strong{font-weight:700;color:#EDF3F3}
-em{font-style:italic}
-del{text-decoration:line-through;color:#9DACB3}
-code{font:400 .875em Consolas,"Cascadia Mono",monospace;background:#232B31;color:#D4E1E6;padding:1px 5px;border-radius:3px}
-pre{background:#232B31;border:1px solid #41515A;color:#D4E1E6;padding:16px 26px;margin:16px 0 20px;overflow:auto;font:400 14px/22px Consolas,"Cascadia Mono",monospace}
-pre code{background:none;padding:0;font:inherit;color:inherit}
-blockquote{margin:16px 0;padding:2px 0 2px 30px;border-left:2px solid #4A5A62;color:#ACBBC2}
-blockquote p{margin:0}
-.alert{border-left:3px solid;padding:10px 16px;margin:16px 0}.alert p{margin:8px 0 0}.alert-note{border-color:#0969DA}.alert-tip{border-color:#1A7F37}.alert-important{border-color:#8250DF}.alert-warning{border-color:#9A6700}.alert-caution{border-color:#CF222E}.footnote{margin:12px 0}
-hr{border:0;border-top:1px solid #4A5A62;margin:32px 0}
-ul,ol{padding-left:30px;margin:8px 0 16px}
-li{margin:4px 0}
-li.task-item{list-style:none;margin-left:-24px}
-li.task-item input{margin-right:8px;accent-color:#237871;vertical-align:middle}
-table{border-collapse:collapse;width:100%;margin:12px 0 16px;font-size:16px}
-th,td{border:1px solid #4A5A62;padding:10px 5px;text-align:left;vertical-align:top}
-th{font-weight:700;color:#EDF3F3}
-img{display:block;max-width:100%;height:auto;border-radius:4px;margin:24px 0}
-.mermaid-diagram{margin:16px 0;text-align:center}.mermaid-diagram img{max-width:100%;height:auto}
-.math-inline,.math-display{font-family:Consolas,"Cambria Math",monospace;color:#D9C7FF;background:rgba(141,141,240,.08);border-radius:3px;padding:1px 5px}
-.math-display{display:block;text-align:center;padding:18px 12px;margin:16px 0;font-size:15px;white-space:pre-wrap}
-footer{max-width:1000px;margin:0 auto;padding:0 40px 36px;color:#7F8790;font-size:12px}
-.tok-kw{color:#C792EA}.tok-str{color:#C3E88D}.tok-num{color:#F78C6C}.tok-com{color:#7F848E;font-style:italic}.tok-fn{color:#82AAFF}.tok-type{color:#FFCB6B}.tok-key{color:#82AAFF}
-@page{size:A4;margin:15mm 13mm}
-@media print{html,body{-webkit-print-color-adjust:exact;print-color-adjust:exact}article{padding-top:18px;padding-bottom:12px}footer{display:none}}
-"#
-    } else {
-        r#"
-:root{color-scheme:light}
-html{background:#fff}
-body{margin:0;background:#fff;color:#273B44;font:400 16px/1.6 "Segoe UI","Microsoft YaHei UI","Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
-article{max-width:1000px;margin:0 auto;padding:44px 40px 96px}
-h1,h2,h3,h4,h5,h6{color:#273B44;line-height:1.25;margin:1.2em 0 .6em}
-h1{font-size:36px;font-weight:700;line-height:1.25;border-bottom:1px solid #EEEEEE;padding-bottom:10px;margin-top:0}
-h2{font-size:28px;font-weight:700;line-height:1.25;border-bottom:1px solid #EEEEEE;padding-bottom:8px;margin-top:32px}
-h3{font-size:24px;font-weight:700;line-height:1.25}
-h4{font-size:20px;font-weight:400;line-height:1.25}
-h5{font-size:16px;font-weight:700}
-h6{font-size:14px;font-weight:400;color:#5D7079}
-p{margin:0 0 24px}
-a{color:#146F73;text-decoration:none}
-a:hover{text-decoration:underline}
-strong{font-weight:700;color:#273B44}
-em{font-style:italic}
-del{text-decoration:line-through;color:#999}
-code{font:400 .875em Consolas,"Cascadia Mono",monospace;background:#F1F5F6;color:#273B44;padding:1px 5px;border-radius:3px}
-pre{background:#F1F5F6;border:1px solid #DFE6E8;color:#273B44;padding:16px 20px;margin:16px 0 20px;overflow:auto;border-radius:3px;font:400 14px/22px Consolas,"Cascadia Mono",monospace}
-pre code{background:none;padding:0;font:inherit;color:inherit}
-blockquote{margin:16px 0;padding:2px 0 2px 15px;border-left:4px solid #D4DFE1;color:#5D7079}
-blockquote p{margin:0}
-.alert{border-left:3px solid;padding:10px 16px;margin:16px 0}.alert p{margin:8px 0 0}.alert-note{border-color:#0969DA}.alert-tip{border-color:#1A7F37}.alert-important{border-color:#8250DF}.alert-warning{border-color:#9A6700}.alert-caution{border-color:#CF222E}.footnote{margin:12px 0}
-hr{border:0;border-top:1px solid #DFE6E8;margin:32px 0}
-ul,ol{padding-left:30px;margin:8px 0 16px}
-li{margin:4px 0}
-li.task-item{list-style:none;margin-left:-24px}
-li.task-item input{margin-right:8px;accent-color:#146F73;vertical-align:middle}
-table{border-collapse:collapse;width:100%;margin:12px 0 16px;font-size:16px}
-th,td{border:1px solid #D4DFE1;padding:10px 5px;text-align:left;vertical-align:top}
-th{font-weight:700;color:#273B44;background:#F1F5F6}
-tr:nth-child(2n){background:#F1F5F6}
-img{display:block;max-width:100%;height:auto;border-radius:4px;margin:24px 0}
-.mermaid-diagram{margin:16px 0;text-align:center}.mermaid-diagram img{max-width:100%;height:auto}
-.math-inline,.math-display{font-family:Consolas,"Cambria Math",monospace;color:#5A3E9E;background:#F6F3FF;border-radius:3px;padding:1px 5px}
-.math-display{display:block;text-align:center;padding:18px 12px;margin:16px 0;font-size:15px;white-space:pre-wrap}
-footer{max-width:1000px;margin:0 auto;padding:0 40px 36px;color:#999;font-size:12px}
-.tok-kw{color:#CF222E}.tok-str{color:#0A3069}.tok-num{color:#0550AE}.tok-com{color:#6E7781;font-style:italic}.tok-fn{color:#8250DF}.tok-type{color:#953800}.tok-key{color:#0550AE}
-@page{size:A4;margin:15mm 13mm}
-@media print{html,body{-webkit-print-color-adjust:exact;print-color-adjust:exact}article{padding-top:18px;padding-bottom:12px}footer{display:none}}
-"#
-    }
-}
-
-/// Match the exported page to the selected reading palette.
-pub fn apply_named_theme(html: String, name: crate::theme::ThemeName) -> String {
-    use crate::theme::ThemeName;
-    let css = match name {
-        ThemeName::Parchment => "html,body{background:#FCF5E8;color:#493928;font-family:Georgia,Times New Roman,Liberation Serif,serif}h1,h2,h3,h4,h5,h6{color:#38281C}a{color:#91512C}blockquote{border-color:#CBAC7B;color:#735638}pre,code{background:#F1E5D1}",
-        ThemeName::Reed => "html,body{background:#EFF7F2;color:#254438;font-family:Georgia,Cambria,Liberation Serif,serif}h1,h2,h3,h4,h5,h6{color:#143C33}a{color:#146B59}blockquote{border-color:#82AA96;color:#476358}",
-        ThemeName::Sky => "html,body{background:#F1F6FC;color:#263E59;font-family:Georgia,Times New Roman,Liberation Serif,serif}h1,h2,h3,h4,h5,h6{color:#1F3450}a{color:#305E97}blockquote{color:#51657E;border-color:#9AAFC7}pre,code{background:#E6EDF7}",
-        _ => return html,
-    };
-    html.replacen("</style>", &format!("{css}\n</style>"), 1)
-        .replacen("Exported from Typora Rune · 素白", &format!("Exported from Typora Rune · {}", name.label()), 1)
-}
-
 /// Convert Markdown source to a complete standalone HTML document.
 pub fn markdown_to_html(markdown: &str, base_dir: Option<&Path>, dark: bool, title_hint: Option<&str>) -> String {
     markdown_to_html_with_breaks(markdown, base_dir, dark, title_hint, false)
 }
 
 pub fn markdown_to_html_with_breaks(markdown: &str, base_dir: Option<&Path>, dark: bool, title_hint: Option<&str>, hard_breaks: bool) -> String {
-    markdown_to_html_with_options(markdown, base_dir, dark, title_hint, hard_breaks, true, false)
+    markdown_to_html_with_theme(markdown, base_dir, crate::theme::ThemeName::for_dark(dark), title_hint, hard_breaks, true, false)
 }
 
-pub fn markdown_to_html_with_options(markdown: &str, base_dir: Option<&Path>, dark: bool, title_hint: Option<&str>, hard_breaks: bool, auto_links: bool, markdown_highlight: bool) -> String {
+pub fn markdown_to_html_with_theme(markdown: &str, base_dir: Option<&Path>, theme: crate::theme::ThemeName, title_hint: Option<&str>, hard_breaks: bool, auto_links: bool, markdown_highlight: bool) -> String {
     let normalized = markdown.replace("\r\n", "\n").replace('\r', "\n");
-    let body = render_document(&normalized, base_dir, hard_breaks, dark, auto_links, markdown_highlight);
+    let body = render_document(&normalized, base_dir, hard_breaks, theme.dark(), auto_links, markdown_highlight);
     let title = crate::markdown::extensions::parsed_headings(&normalized).into_iter().find(|(level, _, _)| *level == 1).map(|(_, title, _)| title)
         .or_else(|| title_hint.map(str::to_string))
         .unwrap_or_else(|| "Typora Rune Export".into());
     format!(
         "<!doctype html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"generator\" content=\"Typora Rune\">\n<title>{}</title>\n<style>{}\n</style>\n</head>\n<body>\n<article class=\"markdown-body\">\n{}</article>\n<footer>Exported from Typora Rune · {}</footer>\n</body>\n</html>\n",
         escape_html(&title),
-        theme_css(dark),
+        style::theme_css(theme),
         body,
-        if dark { crate::theme::ThemeName::Ink } else { crate::theme::ThemeName::Pearl }.label()
+        theme.label()
     )
 }
 
@@ -869,6 +787,38 @@ for arg in "$@"; do case "$arg" in --print-to-pdf=*) printf '%%PDF-new' > "${arg
         assert!(html.contains("language-mermaid"));
         assert!(html.contains("&lt;script&gt;"));
         assert!(!html.contains("<script>"));
+    }
+
+    #[test]
+    fn mermaid_export_keeps_the_last_flowchart_node_inside_the_viewbox() {
+        let fixture = include_str!("../../fixtures/diagrams-and-math.md").replace("\r\n", "\n");
+        let (_, rest) = fixture.split_once("```mermaid\n").unwrap();
+        let (flowchart, _) = rest.split_once("```").unwrap();
+        let svg = mermaid_svg(flowchart, false).unwrap();
+        let width: f32 = svg.split_once("viewBox=\"0 0 ").unwrap().1
+            .split_whitespace().next().unwrap().parse().unwrap();
+        let scale = svg.split_once("scale(").map_or(1.0, |(_, s)| {
+            s.split_once(')').unwrap().0.parse::<f32>().unwrap()
+        });
+        let path_x = regex::Regex::new(r"[ML]([0-9.]+) ").unwrap();
+        let right = path_x.captures_iter(&svg)
+            .map(|point| point[1].parse::<f32>().unwrap() * scale)
+            .reduce(f32::max).unwrap();
+        assert!(right < width, "rightmost path at {right}, viewBox width {width}");
+    }
+
+    #[test]
+    fn mermaid_export_discloses_skipped_lines_as_escaped_text() {
+        let partial = "```mermaid\nflowchart LR\n  A --> B\n  not valid <script>\n```";
+        let html = markdown_to_html_fragment(partial, None);
+        assert!(html.contains("data:image/svg+xml;base64,"));
+        assert!(html.contains("第 3 行"));
+        assert!(html.contains("not valid &lt;script&gt;"));
+        assert!(!html.contains("<script>"));
+        let complete = "```mermaid\nflowchart LR\n  %% comment\n  A --> B\n```";
+        let html = markdown_to_html_fragment(complete, None);
+        assert!(html.contains("data:image/svg+xml;base64,"));
+        assert!(!html.contains("<figcaption>"));
     }
 
     #[test]

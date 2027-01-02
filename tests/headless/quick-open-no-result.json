@@ -1,0 +1,5 @@
+[
+  { "t": 0.25, "type": "key", "name": "p", "cmd": true },
+  { "t": 0.5, "type": "type", "text": "无匹配文档" },
+  { "t": 0.75, "type": "key", "name": "Enter" }
+]

@@ -1,5 +1,6 @@
 [
   { "t": 0.2, "type": "key", "name": "o", "cmd": true },
   { "t": 0.5, "type": "file-dialog", "path": "scratch/image/notes.md" },
-  { "t": 1.2, "type": "tap", "key": "menu-item-0" }
+  { "t": 1.2, "type": "tap", "key": "menu-item-0" },
+  { "t": 1.6, "type": "tap", "key": "submenu-recent" }
 ]

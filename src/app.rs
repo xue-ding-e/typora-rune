@@ -14,6 +14,7 @@ pub use crate::domain::{
 };
 
 mod persistence;
+mod interaction;
 #[cfg(test)]
 mod startup_tests;
 mod formatting;
@@ -46,6 +47,10 @@ pub struct RichLinkDialog {
     block: usize,
 }
 
+/// One visible match can span disjoint pieces of Markdown. A missing
+/// replacement means that rewriting the intervening syntax would be unsafe.
+type FindMatch = (Vec<Range<usize>>, Option<String>);
+
 pub struct State {
     pub docs: Vec<Doc>,
     pub active: usize,
@@ -61,6 +66,7 @@ pub struct State {
     pub resizing_sidebar: bool,
     pub sidebar_tab: SidebarTab,
     pub view_mode: ViewMode,
+    resume_after_source: bool,
     /// Window-local reading mode: the source and rendered tasks cannot be edited.
     pub read_only: bool,
     pub preview_selection: Option<(u32, String)>,
@@ -71,9 +77,8 @@ pub struct State {
     pub show_toolbar: bool,
     pub always_on_top: bool,
     pub window_handle: Option<rune::WindowHandle>,
-    /// A new page edits its document buffer directly until it loses focus.
+    /// Transient menus and dialogs do not end an in-progress writing session.
     pub writing_doc: Option<u32>,
-    pub dark: bool,
     pub theme_name: theme::ThemeName,
     pub menu: Option<usize>,
     pub menu_submenu: Option<&'static str>,
@@ -105,7 +110,9 @@ pub struct State {
     pub workspace_name: String,
     /// Canonical root of an opened folder; `None` means the built-in demo workspace.
     pub workspace_dir: Option<PathBuf>,
-    /// First-level folder groups collapsed in the sidebar file tree.
+    /// Paths relative to the workspace, including empty folders.
+    pub workspace_folders: Vec<PathBuf>,
+    /// Collapsed folders are keyed by their full relative path.
     pub collapsed_groups: Vec<String>,
     /// Whether the workspace root row in the file tree is collapsed.
     pub root_collapsed: bool,
@@ -114,7 +121,11 @@ pub struct State {
     pub search: TextEdit,
     /// In-document find bar (Ctrl+F) and optional replace row (Ctrl+H).
     pub find_bar_open: bool,
+    /// Search displays rendered matches while an active block is suspended.
+    pub(crate) resume_after_find: bool,
     pub replace_open: bool,
+    /// Remember which field owned the caret while a popup has focus.
+    pub(crate) last_find_was_replace: bool,
     pub find_query: TextEdit,
     pub replace_query: TextEdit,
     pub find_index: usize,
@@ -153,6 +164,8 @@ pub struct State {
     pub recent_dirs: Vec<PathBuf>,
     pub quick_open: bool,
     pub quick_query: TextEdit,
+    /// The two search panels are mutually exclusive. Each starts on its first hit.
+    pub result_index: usize,
     pub editor_font_size: f32,
     pub body_font: theme::BodyFont,
     pub editor_line_spacing: f32,
@@ -206,6 +219,7 @@ fn empty_session() -> State {
         resizing_sidebar: false,
         sidebar_tab: SidebarTab::Files,
         view_mode: ViewMode::Live,
+        resume_after_source: false,
         read_only: false,
         preview_selection: None,
         preview_source: None,
@@ -215,8 +229,7 @@ fn empty_session() -> State {
         always_on_top: false,
         window_handle: None,
         writing_doc: None,
-        dark: true,
-        theme_name: theme::ThemeName::Ink,
+        theme_name: theme::ThemeName::default(),
         menu: None,
         menu_submenu: None,
         about_open: false,
@@ -238,12 +251,15 @@ fn empty_session() -> State {
         status: String::new(),
         workspace_name: String::new(),
         workspace_dir: None,
+        workspace_folders: Vec::new(),
         collapsed_groups: Vec::new(),
         root_collapsed: false,
         find_open: false,
         search: TextEdit::new(""),
         find_bar_open: false,
+        resume_after_find: false,
         replace_open: false,
+        last_find_was_replace: false,
         find_query: TextEdit::new(""),
         replace_query: TextEdit::new(""),
         find_index: 0,
@@ -278,6 +294,7 @@ fn empty_session() -> State {
         recent_dirs: Vec::new(),
         quick_open: false,
         quick_query: TextEdit::new(""),
+        result_index: 0,
         editor_font_size: 16.0,
         body_font: theme::BodyFont::Theme,
         editor_line_spacing: 1.0,
@@ -316,6 +333,10 @@ fn empty_session() -> State {
 fn example_session() -> State {
     let mut state = empty_session();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+    // Replay scripts may save or rename a bundled document. Use the
+    // runner's disposable copy instead of editing the checked-in fixture.
+    #[cfg(not(test))]
+    let fixtures = std::env::var_os("TYPORA_RUNE_FIXTURES").map(PathBuf::from).unwrap_or(fixtures);
     state.docs.clear();
     for name in ["welcome.md", "markdown-guide.md", "shortcuts.md", "diagrams-and-math.md"] {
         let path = fixtures.join(name);
@@ -333,7 +354,15 @@ fn example_session() -> State {
 
 pub fn init_app() -> State {
     #[cfg(debug_assertions)]
-    if rune::is_headless() && std::env::args_os().any(|arg| arg == "--scene") {
+    if rune::is_headless()
+        && let Some(scene) = rune::tooling::Args::parse().scene
+    {
+        if scene == "blank" { return restore_session_mode(None, None, false); }
+        if scene == "restored" {
+            // app_data_dir() returns None in headless mode unless an isolated
+            // TYPORA_RUNE_HOME was supplied by the test runner.
+            return restore_session_mode(app_data_dir().as_deref(), None, false);
+        }
         return example_session();
     }
     let requested = std::env::args_os()
@@ -421,45 +450,6 @@ pub fn export_file_to_pdf(input: &Path, output: &Path, dark: bool) -> Result<(),
     let base = root.as_deref().or_else(|| input.parent());
     let html = crate::services::export::markdown_to_html(&body, base, dark, None);
     crate::export::print_html_to_pdf(&html, output)
-}
-
-/// Recursively collect Markdown-ish files in a folder. Hidden entries and
-/// build/dependency directories are skipped; sorting is by full path.
-fn collect_markdown_files(root: &Path) -> Vec<PathBuf> {
-    fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-        if depth > 8 || out.len() >= 300 {
-            return;
-        }
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-        paths.sort();
-        for path in paths {
-            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-                continue;
-            };
-            if name.starts_with('.') {
-                continue;
-            }
-            if path.is_dir() {
-                if matches!(name, "target" | "node_modules" | "dist") {
-                    continue;
-                }
-                walk(&path, depth + 1, out);
-            } else if path.is_file() {
-                if crate::services::files::is_markdown_path(&path)
-                    && std::fs::metadata(&path).map(|m| m.len() <= 4 * 1024 * 1024).unwrap_or(false)
-                {
-                    out.push(path);
-                }
-            }
-        }
-    }
-    let mut out = Vec::new();
-    walk(root, 0, &mut out);
-    out.sort();
-    out
 }
 
 /// `dir/stem+ext`, then `dir/stem 1+ext`, `dir/stem 2+ext`, … until unused.
@@ -560,7 +550,7 @@ fn quick_match_score(title: &str, detail: &str, query: &str) -> Option<u8> {
     }
     if subsequence(title, query) {
         Some(3)
-    } else if subsequence(detail, query) {
+    } else if query.contains(['/', '\\']) && subsequence(detail, query) {
         Some(4)
     } else {
         None
@@ -607,11 +597,15 @@ fn doc_image_root_dir(doc_path: &Path, text: &str) -> Option<PathBuf> {
 /// Expand image folder placeholders: `${filename}`, `${title}`, `${date}`,
 /// `${year}`, `${month}`, `${day}`, `${time}`.
 fn expand_path_placeholders(template: &str, doc_path: &Path) -> String {
-    let stem = doc_path.file_stem().and_then(|s| s.to_str()).unwrap_or("document");
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
+    expand_path_at(template, doc_path, seconds)
+}
+
+fn expand_path_at(template: &str, doc_path: &Path, seconds: i64) -> String {
+    let stem = doc_path.file_stem().and_then(|s| s.to_str()).unwrap_or("document");
     let days = seconds.div_euclid(86_400);
     let rem = seconds.rem_euclid(86_400);
     let z = days + 719_468;
@@ -640,9 +634,9 @@ fn expand_path_placeholders(template: &str, doc_path: &Path) -> String {
 /// covers escaped parentheses, reference images and angle-bracket paths,
 /// and ignores lookalike image syntax inside code.
 fn image_sources(text: &str) -> Vec<String> {
-    use rune_markdown::{Event, Options, Parser, Tag};
+    use rune_markdown::{Event, Parser, Tag};
     let mut out = Vec::new();
-    for event in Parser::new_ext(text, Options::all()) {
+    for event in Parser::new_ext(text, crate::markdown::document_options()) {
         if let Event::Start(Tag::Image { dest_url, .. }) = event {
             if !dest_url.is_empty() && !dest_url.contains("://")
                 && !dest_url.starts_with("data:") && !dest_url.starts_with('#')
@@ -739,8 +733,12 @@ impl State {
         if self.find_bar_open {
             self.status.clear();
         }
+        let resume = self.resume_after_find;
         self.close_find();
-        self.focus_empty_page(tx);
+        if resume {
+            self.resume_live_selection(tx);
+        }
+        self.restore_input_focus(tx);
     }
 
     /// The only in-memory page is not an entry in the filesystem browser.
@@ -798,15 +796,19 @@ impl State {
     }
 
     pub fn select_doc(&mut self, idx: usize, tx: &mut Tx) {
-        self.clear_preview_selection();
         if idx < self.docs.len() {
+            if self.active == idx {
+                self.restore_input_focus(tx);
+                return;
+            }
+            self.clear_preview_selection();
             self.commit_block();
             self.close_find();
             self.reset_history();
             self.active = idx;
             self.refresh_active_images();
             self.observe_history();
-            self.focus_empty_page(tx);
+            self.restore_input_focus(tx);
             self.active_heading = None;
             self.scroll_y = -1.0;
             self.spy_follow_scroll = false;
@@ -880,8 +882,6 @@ impl State {
     }
 
     pub fn open_dialog(&mut self, tx: &mut Tx) {
-        self.commit_block();
-        self.close_find();
         let options = FileDialogOptions {
             title: "打开 Markdown 文件".into(),
             ..FileDialogOptions::default()
@@ -891,8 +891,11 @@ impl State {
             Ok(Some(paths)) => {
                 s.request_workspace_action(PendingAction::OpenPaths(paths), tx);
             }
-            Ok(None) => {}
-            Err(err) => s.status = format!("无法打开文件对话框：{err}"),
+            Ok(None) => s.restore_input_focus(tx),
+            Err(err) => {
+                s.status = format!("无法打开文件对话框：{err}");
+                s.restore_input_focus(tx);
+            }
         });
     }
 
@@ -945,18 +948,17 @@ impl State {
 
     pub fn open_folder_dialog(&mut self, tx: &mut Tx) {
         self.sidebar_menu_open = false;
-        self.commit_block();
         let options = FileDialogOptions {
             title: "打开文件夹".into(),
             ..FileDialogOptions::default()
         };
         tx.open_folder(options, |s: &mut State, result, tx: &mut Tx| match result {
             Ok(Some(path)) => s.open_folder(path, tx),
-            Ok(None) => s.focus_empty_page(tx),
+            Ok(None) => s.restore_input_focus(tx),
             Err(err) => {
                 eprintln!("typora-rune: folder picker: {err}");
                 s.status = "无法打开系统文件夹选择器，请检查桌面环境后重试".into();
-                s.focus_empty_page(tx);
+                s.restore_input_focus(tx);
             }
         });
     }
@@ -1045,7 +1047,7 @@ impl State {
             self.status = format!("无法打开文件夹 {}：{error}", root.display());
             return false;
         }
-        let files = collect_markdown_files(&root);
+        let (files, folders) = crate::services::workspace::scan(&root);
         let has_files = !files.is_empty();
         let name = root
             .file_name()
@@ -1092,6 +1094,7 @@ impl State {
         self.workspace_name = name.clone();
         self.record_recent_dir(&root);
         self.workspace_dir = Some(root);
+        self.workspace_folders = folders;
         self.collapsed_groups.clear();
         self.root_collapsed = false;
         self.status = format!("已打开文件夹 {name}：{count} 个 Markdown 文件");
@@ -1128,6 +1131,7 @@ impl State {
         self.spy_follow_scroll = false;
         self.workspace_name.clear();
         self.workspace_dir = None;
+        self.workspace_folders.clear();
         self.collapsed_groups.clear();
         self.root_collapsed = false;
         self.status = "已关闭文件夹工作区".into();
@@ -1140,12 +1144,12 @@ impl State {
     }
 
     pub fn save(&mut self, tx: &mut Tx) {
-        self.commit_block();
-        let doc = self.doc();
-        let Some(path) = doc.path.clone() else {
+        let Some(path) = self.doc().path.clone() else {
             self.save_as(tx);
             return;
         };
+        self.commit_for_save(tx);
+        let doc = self.doc();
         let body = doc.text.text.clone();
         let title = doc.title.clone();
         match std::fs::write(&path, body) {
@@ -1163,7 +1167,7 @@ impl State {
     /// every untitled document. Cancelling a picker leaves it and remaining
     /// untitled documents unchanged.
     pub fn save_all_open(&mut self, tx: &mut Tx) {
-        self.commit_block();
+        self.commit_for_save(tx);
         let mut saved = 0;
         let mut errors = 0;
         let mut untitled = Vec::new();
@@ -1239,7 +1243,6 @@ impl State {
     }
 
     pub fn save_as(&mut self, tx: &mut Tx) {
-        self.commit_block();
         let doc = self.doc();
         let id = doc.id;
         let options = FileDialogOptions {
@@ -1255,7 +1258,7 @@ impl State {
                     s.status = "另存为失败：目标路径已被其他打开的文档使用".into();
                     return;
                 }
-                if s.doc().id == id { s.commit_block(); }
+                if s.doc().id == id { s.commit_for_save(tx); }
                 let Some(doc) = s.docs.iter().find(|doc| doc.id == id) else { return; };
                 let body = doc.text.text.clone();
                 let title = path
@@ -1275,13 +1278,16 @@ impl State {
                         s.sync_title(tx);
                         s.record_recent_file(&path);
                         s.save_prefs();
-                        tx.set_document_edited(s.doc().dirty || s.editing_block.is_some());
+                        tx.set_document_edited(s.doc().dirty || (s.doc().id != id && s.editing_block.is_some()));
                     }
                     Err(err) => s.status = format!("保存失败：{err}"),
                 }
             }
-            Ok(None) => {}
-            Err(err) => s.status = format!("无法打开保存对话框：{err}"),
+            Ok(None) => s.restore_input_focus(tx),
+            Err(err) => {
+                s.status = format!("无法打开保存对话框：{err}");
+                s.restore_input_focus(tx);
+            }
         });
     }
 
@@ -1309,13 +1315,10 @@ impl State {
             .and_then(|p| doc_image_root_dir(p, &doc.text.text));
         let base = root.as_deref().or(doc_base.as_deref());
         let title = doc.title.strip_suffix(".md").unwrap_or(&doc.title);
-        let dark = if self.export_follow_theme { self.dark } else { false };
-        let mut html = crate::export::markdown_to_html_with_options(&doc.text.text, base, dark, Some(title), self.hard_breaks, self.auto_links, self.markdown_highlight);
-        if self.export_follow_theme {
-            html = crate::services::export::apply_named_theme(html, self.current_theme());
-            if let Some(css) = self.body_font.css() {
-                html = html.replacen("</style>", &format!("html,body{{font-family:{css}}}</style>"), 1);
-            }
+        let theme = if self.export_follow_theme { self.current_theme() } else { theme::ThemeName::default() };
+        let mut html = crate::export::markdown_to_html_with_theme(&doc.text.text, base, theme, Some(title), self.hard_breaks, self.auto_links, self.markdown_highlight);
+        if self.export_follow_theme && let Some(css) = self.body_font.css() {
+            html = html.replacen("</style>", &format!("html,body{{font-family:{css}}}</style>"), 1);
         }
         if self.wrap_code {
             html = html.replacen("</style>", "pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>", 1);
@@ -1575,22 +1578,28 @@ impl State {
         self.status = if self.read_only { "只读模式" } else { "编辑模式" }.into();
     }
 
-    pub fn toggle_source(&mut self) {
+    pub fn toggle_source(&mut self, tx: &mut Tx) {
         self.clear_preview_selection();
-        self.writing_doc = None;
+        let was_editing = self.editing_block.is_some() || self.writing_doc.is_some() || self.resume_after_find;
         self.close_find();
-        if self.view_mode == ViewMode::Live && self.editing_block.is_some() {
-            self.commit_block();
-            self.status = "已完成当前块编辑".into();
-        }
-        self.view_mode = match self.view_mode {
-            ViewMode::Live => ViewMode::Source,
-            ViewMode::Source => ViewMode::Live,
-        };
         self.active_heading = None;
         self.spy_follow_scroll = false;
         self.scroll_y = -1.0;
-        self.reset_history();
+        if self.view_mode == ViewMode::Live {
+            self.resume_after_source = was_editing;
+            self.commit_block();
+            self.writing_doc = None;
+            self.view_mode = ViewMode::Source;
+            tx.focus_when_shown("source-editor", false);
+        } else {
+            self.view_mode = ViewMode::Live;
+            if std::mem::take(&mut self.resume_after_source) && !self.read_only {
+                self.resume_live_selection(tx);
+            } else {
+                self.focus_empty_page(tx);
+            }
+        }
+        // A view change is not a text edit and must not clear undo or redo.
         self.observe_history();
     }
 
@@ -1651,6 +1660,7 @@ impl State {
         if let Some(dir) = app_data_dir() {
             clear_draft_in(&dir, id);
         }
+        let removing_active = self.active == idx;
         self.docs.remove(idx);
         if self.docs.is_empty() {
             let new_id = self.next_id;
@@ -1660,30 +1670,31 @@ impl State {
         } else if self.active > idx || self.active >= self.docs.len() {
             self.active = self.active.saturating_sub(1).min(self.docs.len() - 1);
         }
-        self.refresh_active_images();
-        self.editing_block = None;
-        self.block_range = None;
         self.close_confirm = None;
         self.revert_confirm = None;
-        self.close_find();
-        self.reset_history();
-        self.active_heading = None;
-        self.scroll_y = -1.0;
-        self.spy_follow_scroll = false;
+        if removing_active {
+            self.refresh_active_images();
+            self.editing_block = None;
+            self.block_range = None;
+            self.clear_preview_selection();
+            self.close_find();
+            self.reset_history();
+            self.observe_history();
+            self.active_heading = None;
+            self.scroll_y = -1.0;
+            self.spy_follow_scroll = false;
+        }
         self.status = format!("{prefix}：{title}");
-        self.focus_empty_page(tx);
+        self.restore_input_focus(tx);
         self.sync_title(tx);
         self.save_prefs();
     }
 
     pub fn current_theme(&self) -> theme::ThemeName {
-        if self.dark { theme::ThemeName::Ink }
-        else if self.theme_name.dark() { theme::ThemeName::Pearl }
-        else { self.theme_name }
+        self.theme_name
     }
 
     pub fn set_theme(&mut self, name: theme::ThemeName) {
-        self.dark = name.dark();
         self.theme_name = name;
         self.save_prefs();
     }
@@ -1714,6 +1725,24 @@ impl State {
         self.save_prefs();
     }
 
+    fn reveal_path(&mut self, path: &Path) {
+        self.root_collapsed = false;
+        if let Some(root) = &self.workspace_dir
+            && let Ok(relative) = path.strip_prefix(root)
+        {
+            self.collapsed_groups.retain(|key| !relative.starts_with(key));
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn reveal_active_file(&mut self, tx: &mut Tx) {
+        self.show_file_view(self.file_view_tree);
+        if let Some(path) = self.doc().path.clone() {
+            self.reveal_path(&path);
+            tx.scroll_into_view(format!("file-{}", self.doc().id));
+        }
+    }
+
     pub fn set_sidebar_width(&mut self, width: f32) {
         self.sidebar_width = width.clamp(180.0, 420.0);
     }
@@ -1739,6 +1768,7 @@ impl State {
             doc_text: doc.text.text.clone(),
             doc_anchor: doc.text.anchor,
             doc_focus: doc.text.focus,
+            writing: self.writing_doc == Some(doc.id),
             editing_block: self.editing_block,
             block_range: self.block_range.clone(),
             block_text: self.block_edit.text.clone(),
@@ -1751,6 +1781,7 @@ impl State {
 
     fn reset_history(&mut self) {
         self.writing_doc = None;
+        self.resume_after_source = false;
         self.undo_stack.clear();
         self.redo_stack.clear();
         self.undo_observed = None;
@@ -1788,13 +1819,13 @@ impl State {
         self.undo_observed = Some(self.history_snapshot());
     }
 
-    fn restore_history(&mut self, snapshot: HistorySnapshot) {
+    fn restore_history(&mut self, snapshot: HistorySnapshot, tx: &mut Tx) {
         if let Some(doc) = self.docs.iter_mut().find(|d| d.id == snapshot.doc_id) {
             doc.text.text = snapshot.doc_text;
             let len = doc.text.text.len();
-            doc.text.anchor = snapshot.doc_anchor.min(len);
-            doc.text.focus = snapshot.doc_focus.min(len);
+            doc.text.set_selection(snapshot.doc_anchor.min(len), snapshot.doc_focus.min(len));
         }
+        self.writing_doc = snapshot.writing.then_some(snapshot.doc_id);
         self.editing_block = snapshot.editing_block;
         self.block_range = snapshot.block_range;
         self.block_edit = TextEdit::new(snapshot.block_text);
@@ -1802,7 +1833,16 @@ impl State {
         self.block_edit.anchor = snapshot.block_anchor.min(len);
         self.block_edit.focus = snapshot.block_focus.min(len);
         self.block_visual = snapshot.block_visual;
-        self.view_mode = snapshot.view_mode;
+        // A checkpoint can have live Markdown in a block or in the source
+        // field. Bring it into the current view without switching modes.
+        if self.view_mode == ViewMode::Source {
+            self.commit_block();
+            self.writing_doc = None;
+        } else if snapshot.view_mode == ViewMode::Source && !self.find_bar_open {
+            self.resume_live_selection(tx);
+        }
+        self.restore_input_focus(tx);
+        self.observe_history();
     }
 
     pub fn undo(&mut self, tx: &mut Tx) -> bool {
@@ -1812,15 +1852,9 @@ impl State {
         };
         let current = self.history_snapshot();
         self.redo_stack.push(current);
-        self.restore_history(previous.clone());
-        self.undo_observed = Some(previous);
+        self.restore_history(previous, tx);
         self.status = "已撤销".into();
-        let active_id = self.doc().id;
-        if let Some(doc) = self.docs.iter_mut().find(|d| d.id == active_id) {
-            if self.editing_block.is_none() {
-                doc.dirty = true;
-            }
-        }
+        if self.editing_block.is_none() { self.doc_mut().dirty = true; }
         self.sync_title(tx);
         let dirty = self.doc().dirty || self.editing_block.is_some();
         tx.set_document_edited(dirty);
@@ -1835,8 +1869,8 @@ impl State {
         };
         let current = self.history_snapshot();
         self.undo_stack.push(current);
-        self.restore_history(next.clone());
-        self.undo_observed = Some(next);
+        self.restore_history(next, tx);
+        if self.editing_block.is_none() { self.doc_mut().dirty = true; }
         self.status = "已重做".into();
         self.sync_title(tx);
         tx.set_document_edited(self.doc().dirty || self.editing_block.is_some());
@@ -2223,17 +2257,12 @@ impl State {
     // ───────────────────────── file context menu actions ─────────────────────────
 
     pub fn open_context_menu(&mut self, doc_id: Option<u32>, dir: PathBuf, x: f32, y: f32) {
-        self.menu = None;
-        self.menu_submenu = None;
+        self.dismiss_transient_menus();
         self.about_open = false;
         self.rename_dialog = None;
         self.delete_confirm = None;
         self.properties_doc = None;
         self.context_menu = Some(ContextMenuState { doc_id, dir, x, y });
-    }
-
-    pub fn close_context_menu(&mut self) {
-        self.context_menu = None;
     }
 
     fn context_doc(&self) -> Option<&Doc> {
@@ -2306,6 +2335,11 @@ impl State {
         let body = "";
         match std::fs::write(&path, body) {
             Ok(()) => {
+                // The block range belongs to the old document. Flush it
+                // before switching to the empty buffer of the new file.
+                self.commit_block();
+                self.close_find();
+                self.clear_preview_selection();
                 let title = self.relative_doc_title(&path);
                 let id = self.next_id;
                 self.next_id += 1;
@@ -2314,11 +2348,14 @@ impl State {
                 if self.docs.len() == 1 && self.doc().path.is_none() && !self.doc().dirty && self.doc().text.text.is_empty() && self.editing_block.is_none() { self.docs.clear(); }
                 self.docs.push(doc);
                 self.active = self.docs.len() - 1;
+                self.view_mode = ViewMode::Live;
                 self.refresh_active_images();
                 self.reset_history();
                 self.observe_history();
-                self.view_mode = ViewMode::Live;
                 self.context_menu = None;
+                self.record_recent_file(&path);
+                self.reveal_path(&path);
+                tx.scroll_into_view(format!("file-{id}"));
                 self.focus_empty_page(tx);
                 self.status = format!("已新建文件：{title}");
                 self.sync_title(tx);
@@ -2336,6 +2373,13 @@ impl State {
         match std::fs::create_dir(&path) {
             Ok(()) => {
                 let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("新建文件夹");
+                if let Some(root) = &self.workspace_dir
+                    && let Ok(relative) = path.strip_prefix(root)
+                {
+                    self.workspace_folders.push(relative.to_owned());
+                    tx.scroll_into_view(format!("group-{}", relative.to_string_lossy().replace('\\', "/")));
+                    self.reveal_path(&path);
+                }
                 self.context_menu = None;
                 self.status = format!("已新建文件夹：{name}");
                 self.sync_title(tx);
@@ -2379,9 +2423,12 @@ impl State {
             .and_then(|n| n.to_str())
             .unwrap_or(&doc.title)
             .to_string();
+        let stem_end = Path::new(&name).file_stem().map_or(name.len(), |stem| stem.len());
+        let mut name = TextEdit::new(&name);
+        name.set_selection(0, stem_end);
         self.rename_dialog = Some(RenameState {
             doc_id: doc.id,
-            name: TextEdit::new(&name),
+            name,
             error: None,
         });
         self.context_menu = None;
@@ -2418,6 +2465,7 @@ impl State {
         let new_path = parent.join(&new_name);
         if new_path == old_path {
             self.rename_dialog = None;
+            self.restore_input_focus(tx);
             return;
         }
         if new_path.exists() {
@@ -2426,14 +2474,20 @@ impl State {
             }
             return;
         }
+        let old_key = normalized_path_key(&old_path);
         match std::fs::rename(&old_path, &new_path) {
             Ok(()) => {
                 let title = self.relative_doc_title(&new_path);
                 if let Some(doc) = self.docs.iter_mut().find(|d| d.id == doc_id) {
-                    doc.path = Some(new_path);
+                    doc.path = Some(new_path.clone());
                     doc.title = title.clone();
                 }
+                self.recent_files.retain(|path| normalized_path_key(path) != old_key);
+                self.closed_files.retain(|path| normalized_path_key(path) != old_key);
+                self.record_recent_file(&new_path);
+                if self.doc().id == doc_id { self.autosave_active_draft(); }
                 self.rename_dialog = None;
+                self.restore_input_focus(tx);
                 self.status = format!("已重命名：{old_title} → {title}");
                 self.sync_title(tx);
                 self.save_prefs();
@@ -2459,38 +2513,20 @@ impl State {
     pub fn confirm_delete(&mut self, tx: &mut Tx) {
         let Some(doc_id) = self.delete_confirm.take() else { return };
         let Some(idx) = self.docs.iter().position(|d| d.id == doc_id) else { return };
-        let title = self.docs[idx].title.clone();
         if let Some(path) = self.docs[idx].path.clone() {
-            if let Err(err) = std::fs::remove_file(&path) {
-                if err.kind() != std::io::ErrorKind::NotFound {
-                    self.status = format!("删除失败：{err}");
-                    return;
-                }
+            let key = normalized_path_key(&path);
+            if let Err(err) = std::fs::remove_file(&path)
+                && err.kind() != std::io::ErrorKind::NotFound
+            {
+                self.status = format!("删除失败：{err}");
+                self.restore_input_focus(tx);
+                return;
             }
+            self.recent_files.retain(|p| normalized_path_key(p) != key);
+            self.closed_files.retain(|p| normalized_path_key(p) != key);
         }
-        if let Some(dir) = app_data_dir() {
-            clear_draft_in(&dir, doc_id);
-        }
-        self.docs.remove(idx);
-        if self.docs.is_empty() {
-            let id = self.next_id;
-            self.next_id += 1;
-            self.docs.push(Doc::new(id, "未命名", None, ""));
-            self.active = 0;
-        } else if self.active > idx || self.active >= self.docs.len() {
-            self.active = self.active.saturating_sub(1).min(self.docs.len() - 1);
-        }
-        self.refresh_active_images();
-        self.editing_block = None;
-        self.block_range = None;
-        self.close_find();
-        self.active_heading = None;
-        self.scroll_y = -1.0;
-        self.spy_follow_scroll = false;
-        self.status = format!("已删除：{title}");
-        self.focus_empty_page(tx);
-        self.sync_title(tx);
-        self.save_prefs();
+        self.remove_document(doc_id, tx, "已删除");
+        tx.set_document_edited(self.doc().dirty || self.editing_block.is_some());
     }
 
     pub fn open_properties(&mut self) {
@@ -2503,10 +2539,9 @@ impl State {
     // ───────────────────────── workspace-wide search ─────────────────────────
 
     pub fn open_workspace_search(&mut self, tx: &mut Tx, seed: Option<&str>) {
-        self.commit_block();
-        self.close_find();
-        self.context_menu = None;
+        self.dismiss_transient_menus();
         self.properties_doc = None;
+        self.result_index = 0;
         self.workspace_search_open = true;
         if let Some(text) = seed {
             self.workspace_search_query = TextEdit::new(text);
@@ -2529,8 +2564,10 @@ impl State {
         }
         let Ok(pattern) = self.workspace_search_pattern() else { return Vec::new(); };
         let mut hits = Vec::new();
+        let active = self.current_markdown();
         'docs: for (doc_index, doc) in self.docs.iter().enumerate() {
-            for (line_idx, line) in doc.text.text.lines().enumerate() {
+            let source = if doc_index == self.active { active.as_ref() } else { &doc.text.text };
+            for (line_idx, line) in source.lines().enumerate() {
                 if pattern.find_iter(line).any(|m| !m.is_empty()) {
                     let mut preview = line.trim().to_string();
                     if preview.chars().count() > 140 {
@@ -2559,9 +2596,16 @@ impl State {
         }
         let query = self.workspace_search_query.text.clone();
         self.workspace_search_open = false;
-        self.select_doc(doc_index, tx);
+        if doc_index == self.active {
+            let resume = self.editing_block.is_some() || self.resume_after_find;
+            self.commit_block();
+            self.close_find();
+            self.resume_after_find = resume;
+        } else {
+            self.select_doc(doc_index, tx);
+        }
         self.find_bar_open = true;
-        self.find_open = self.sidebar_open;
+        self.find_open = self.sidebar_open && self.view_mode == ViewMode::Live;
         if self.find_open {
             self.sidebar_tab = SidebarTab::Find;
         }
@@ -2578,7 +2622,10 @@ impl State {
         self.find_started = exact.is_some();
         self.status = format!("已在工作区中定位：{} 第 {line} 行", self.doc().title);
         tx.focus_when_shown(if self.find_open { "sidebar-find-input" } else { "find-input" }, false);
-        if self.find_started { tx.scroll_center(format!("find-match-{}", self.find_index)); }
+        if self.find_started && self.view_mode == ViewMode::Source {
+            let range = &matches[self.find_index][0];
+            self.doc_mut().text.set_selection(range.start, range.end);
+        } else if self.find_started { tx.scroll_center(format!("find-match-{}", self.find_index)); }
         else {
             self.doc_mut().text.set_selection(line_at.start, line_at.start);
             if let Some(index) = self.blocks().iter().position(|r| r.start <= line_at.start && line_at.start <= r.end) { tx.scroll_center(format!("edit-block-{index}")); }
@@ -2644,9 +2691,9 @@ impl State {
     }
 
     pub fn open_quick(&mut self, tx: &mut Tx) {
-        self.menu = None;
-        self.context_menu = None;
+        self.dismiss_transient_menus();
         self.settings_open = false;
+        self.result_index = 0;
         self.quick_query = TextEdit::new("");
         self.quick_open = true;
         self.status = "快速打开：输入文件名筛选当前文档".into();
@@ -3213,12 +3260,14 @@ impl State {
 
     pub fn open_find(&mut self, tx: &mut Tx, with_replace: bool) {
         let with_replace = with_replace && !self.read_only;
+        self.last_find_was_replace = false;
+        self.resume_after_find |= self.editing_block.is_some();
         self.commit_block();
         self.search = TextEdit::new("");
-        self.view_mode = ViewMode::Live;
+        self.find_query.set_selection(0, self.find_query.text.len());
         self.find_bar_open = true;
         // Keep the full replace controls accessible, even with the sidebar hidden.
-        self.find_open = self.sidebar_open && !with_replace;
+        self.find_open = self.sidebar_open && !with_replace && self.view_mode == ViewMode::Live;
         if self.find_open {
             self.sidebar_tab = SidebarTab::Find;
         } else if self.sidebar_tab == SidebarTab::Find {
@@ -3238,6 +3287,8 @@ impl State {
     }
 
     pub fn close_find(&mut self) {
+        self.resume_after_find = false;
+        self.last_find_was_replace = false;
         self.search = TextEdit::new("");
         self.find_bar_open = false;
         self.find_open = false;
@@ -3250,7 +3301,10 @@ impl State {
     }
 
     pub(crate) fn markdown_dialect(&self) -> rune_kit::markdown::Dialect {
-        rune_kit::markdown::Dialect::default().hard_breaks(self.hard_breaks).autolink(self.auto_links)
+        rune_kit::markdown::Dialect::default()
+            .hard_breaks(self.hard_breaks)
+            .html_breaks(true)
+            .autolink(self.auto_links)
     }
 
     fn find_case(&self) -> rune_kit::Case {
@@ -3277,9 +3331,26 @@ impl State {
             .build().map_err(|err| err.to_string())
     }
 
-    fn resolved_find_matches(&self) -> Result<Vec<(Vec<Range<usize>>, Option<String>)>, String> {
+    fn resolved_find_matches(&self) -> Result<Vec<FindMatch>, String> {
         if !self.find_bar_open || self.find_query.text.is_empty() { return Ok(Vec::new()); }
         let source = &self.doc().text.text;
+        if self.view_mode == ViewMode::Source {
+            // Link destinations and literal Markdown markers are visible in
+            // source mode. Offsets here are already document byte offsets.
+            let regex = self.find_pattern()?;
+            return Ok(regex.captures_iter(source).filter_map(|captures| {
+                let found = captures.get(0)?;
+                if found.is_empty() { return None; }
+                let replacement = if self.find_regex {
+                    let mut expanded = String::new();
+                    captures.expand(&self.replace_query.text, &mut expanded);
+                    expanded
+                } else {
+                    self.replace_query.text.clone()
+                };
+                Some((vec![found.range()], Some(replacement)))
+            }).collect());
+        }
         let transform = crate::markdown::extensions::transform_with_highlight(source, true, self.markdown_highlight);
         if !self.find_regex && !self.find_whole_word {
             let groups = rune_kit::markdown::find_with_transform(source, &self.find_query.text, self.find_case(), self.markdown_dialect(), &transform);
@@ -3344,7 +3415,8 @@ impl State {
     pub fn toggle_find_regex(&mut self) { self.find_regex = !self.find_regex; self.find_query_changed(); }
 
     pub fn next_match(&mut self, forward: bool, tx: &mut Tx) {
-        let count = match self.resolved_find_matches() { Ok(matches) => matches.len(), Err(err) => { self.status = format!("无效正则表达式：{err}"); return; } };
+        let matches = match self.resolved_find_matches() { Ok(matches) => matches, Err(err) => { self.status = format!("无效正则表达式：{err}"); return; } };
+        let count = matches.len();
         if count == 0 {
             self.find_index = 0;
             self.find_started = false;
@@ -3357,7 +3429,7 @@ impl State {
         }
         let next = if !self.find_started {
             self.find_started = true;
-            0
+            if forward { 0 } else { count - 1 }
         } else {
             let current = self.find_index.min(count - 1);
             if forward {
@@ -3368,7 +3440,12 @@ impl State {
         };
         self.find_index = next;
         self.status = format!("查找：第 {}/{} 处匹配", next + 1, count);
-        tx.scroll_center(format!("find-match-{next}"));
+        if self.view_mode == ViewMode::Source {
+            let span = &matches[next].0[0];
+            self.doc_mut().text.set_selection(span.start, span.end);
+        } else {
+            tx.scroll_center(format!("find-match-{next}"));
+        }
     }
 
     fn match_span(group: &[Range<usize>]) -> Option<Range<usize>> {

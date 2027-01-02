@@ -36,32 +36,25 @@ pub(crate) fn menu_bar(s: &State, t: &Theme, layer: &mut Vec<El>) -> El {
             if s.menu.is_none() && tx.text_selection().is_none() {
                 s.clear_preview_selection();
             }
-            s.about_open = false;
+            if s.menu.is_none() {
+                s.restore_input_focus(tx);
+            }
             tx.instant();
         });
     // Keep the editing selection available to commands and return keyboard
     // focus to the same editor when a menu is dismissed.
-    let focus_return = if s.view_mode == ViewMode::Source {
-        Some("source-editor")
-    } else if s.editing_block.is_some() {
-        Some("block-editor")
-    } else if s.writing_doc.is_some() {
-        Some("writing-editor")
-    } else {
-        None
-    };
-    if let Some(key) = focus_return { bar = bar.focus_return(key); }
+    if let Some(key) = s.input_target() { bar = bar.focus_return(key); }
     for (idx, label) in MENU_LABELS.iter().enumerate() {
         let open = s.menu == Some(idx);
         let trigger = row().key(format!("menu-item-{idx}"))
-            .h(MENU_H).px(6.0).items_center()
+            .h(MENU_H).pl(4.5).pr(8.9).items_center()
             .fill(if open { t.menu_hover } else { t.menu_bg })
             .radius(3.0).hover_fill(t.menu_hover)
             .child(text(*label).font(FONT_MENU).color(t.menu_text));
         let mut menu = Menu::new(MENU_KEYS[idx])
             .label(*label).gutter(0.0)
-            .min_width(MENU_WIDTHS[idx]).max_width(MENU_WIDTHS[idx] + 48.0)
-            .padding(if idx == 5 { 8.0 } else { 6.0 })
+            .min_width(MENU_WIDTHS[idx]).max_width(if idx == 0 { MENU_WIDTHS[idx] } else { MENU_WIDTHS[idx] + 48.0 })
+            .padding(7.0)
             .separator_spacing(8.0, 8.0)
             .inner_border(0.0).surface_fill(t.menu_panel)
             .check_placement(MenuCheckPlacement::Leading)
@@ -79,8 +72,33 @@ pub(crate) fn menu_bar(s: &State, t: &Theme, layer: &mut Vec<El>) -> El {
             .a11y_label(format!("菜单 {label}"))
             .trigger(trigger));
     }
+    let triggers = bar.build(&kit, layer);
+    // Rune's floating popovers normally leave an 8 pt gap at screen edges.
+    // A desktop menu must meet the left edge of its trigger, including the
+    // first column, so the pointer can travel straight down along that edge.
+    for group in layer.iter_mut() {
+        if group.key.as_deref() == Some("desktop-menubar-layer")
+            && let Some(panel) = group.children.first_mut()
+        {
+            *panel = std::mem::replace(panel, el()).anchored_margin(0.0).py(5.0);
+            align_shortcuts(panel);
+        }
+    }
     row().key("menubar").w_full().h(MENU_H).fill(t.menu_bg)
-        .items_center().child(bar.build(&kit, layer))
+        .items_center().child(triggers)
+}
+
+/// The kit reserves space for an arrow even on rows that end in a
+/// shortcut. Keep its normal gap but reclaim the unused 16 pt icon slot.
+#[cfg(not(target_os = "macos"))]
+fn align_shortcuts(node: &mut El) {
+    if node.key.as_deref() == Some("trailing-slot") {
+        *node = std::mem::replace(node, el()).w(0.0);
+    } else {
+        for child in &mut node.children {
+            align_shortcuts(child);
+        }
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -110,17 +128,21 @@ fn theme_choice(_t: &Theme, name: theme::ThemeName, checked: bool) -> MenuEntry 
     MenuEntry::item(MenuItem::new(name.label())
         .key(format!("theme-choice-{}", name.id()))
         .checked(checked)
-        .on_select(move |s: &mut State| {
+        .on_select_tx(move |s: &mut State, tx| {
             s.dismiss_transient_menus();
             s.set_theme(name);
+            s.restore_input_focus(tx);
+            tx.instant();
         }))
 }
 
 #[cfg(not(target_os = "macos"))]
 fn submenu_row(s: &State, t: &Theme, label: &str, id: &'static str, enabled: bool) -> MenuEntry {
+    let open = enabled && s.menu_submenu == Some(id);
+    let entries = if open { submenu_entries(s, t, id) } else { Vec::new() };
     MenuEntry::item(MenuItem::new(label).key(format!("submenu-{id}"))
         .disabled(!enabled)
-        .submenu(submenu_entries(s, t, id), enabled && s.menu_submenu == Some(id))
+        .submenu(entries, open)
         .submenu_min_width(220.0)
         .on_submenu(move |s: &mut State, open| {
             if open { s.menu_submenu = Some(id); }
@@ -141,7 +163,8 @@ where
         .w_full()
         .px(14.0)
         .items_center()
-        .role("button")
+        .role("menuitem")
+        .focusable(true)
         .label(label.to_string())
         .cursor(Cursor::Pointer)
         .hover_fill(t.overlay_hover)
@@ -165,24 +188,6 @@ pub(crate) fn dd_separator(t: &Theme) -> El {
         .child(el().w_full().h(1.0).fill(t.overlay_border))
 }
 
-/// Transparent click-catcher behind top-level menus and context menus. A primary
-/// or secondary click anywhere outside the menu panel dismisses it.
-pub(crate) fn menu_backdrop(window_height: f32) -> El {
-    el().key("menu-backdrop")
-        .absolute(0.0, MENU_H)
-        .w_full()
-        .h((window_height - MENU_H).max(0.0))
-        .hit()
-        .fill(Color::TRANSPARENT)
-        .paint_order(60)
-        .on_press(|s: &mut State| {
-            s.dismiss_transient_menus();
-        })
-        .on_secondary_press(|s: &mut State, _press: PointerPress, _tx: &mut Tx| {
-            s.dismiss_transient_menus();
-        })
-}
-
 pub(crate) fn context_choice_item<F>(
     t: &Theme,
     key: &str,
@@ -200,7 +205,9 @@ where
         .px(10.0)
         .gap(6.0)
         .items_center()
-        .role("button")
+        .role("menuitemradio")
+        .focusable(true)
+        .checked(checked)
         .label(if checked {
             format!("已选择 {label}")
         } else {
@@ -231,11 +238,9 @@ pub(crate) fn context_menu_overlay(s: &State, t: &Theme, width: f32, height: f32
     let mut items: Vec<El> = Vec::new();
     if is_file {
         items.push(context_item(t, "ctx-open", "打开", move |s, tx| {
-            if let Some(id) = doc_id {
-                if let Some(idx) = s.docs.iter().position(|d| d.id == id) {
-                    s.context_menu = None;
-                    s.select_doc(idx, tx);
-                }
+            if let Some(id) = doc_id && let Some(idx) = s.docs.iter().position(|d| d.id == id) {
+                s.context_menu = None;
+                s.select_doc(idx, tx);
             }
         }));
         items.push(context_item(
@@ -331,6 +336,9 @@ pub(crate) fn context_menu_overlay(s: &State, t: &Theme, width: f32, height: f32
         .key("context-menu")
         .role("menu")
         .label("文件上下文菜单")
+        .focus_group()
+        .modal_tx(true, State::dismiss_popup)
+        .modal_secondary_repost(false)
         .absolute(left, top)
         .w(242.0)
         .py(5.0)
@@ -347,6 +355,9 @@ pub(crate) fn context_menu_overlay(s: &State, t: &Theme, width: f32, height: f32
 #[cfg(not(target_os = "macos"))]
 fn menu_entries(s: &State, t: &Theme, idx: usize) -> Vec<MenuEntry> {
     let mut items = Vec::new();
+    // Rune needs the item keys to route keyboard focus before opening a
+    // menu. Only the visible panel needs a scan of the document or disk.
+    let open = s.menu == Some(idx);
     match idx {
         0 => {
             let saved = s.doc().path.is_some();
@@ -354,11 +365,11 @@ fn menu_entries(s: &State, t: &Theme, idx: usize) -> Vec<MenuEntry> {
             items.push(dropdown_item(t, "新建窗口", "Ctrl+Shift+N", |s, _| s.open_new_window()));
             items.push(menu_separator(t));
             items.push(dropdown_item(t, "打开…", "Ctrl+O", State::open_dialog));
-            items.push(dropdown_item(t, "打开文件夹…", "Ctrl+Shift+O", State::open_folder_dialog));
+            items.push(dropdown_item(t, "打开文件夹…", "", State::open_folder_dialog));
             items.push(menu_separator(t));
             items.push(dropdown_item(t, "快速打开…", "Ctrl+P", State::open_quick));
             items.push(submenu_row(s, t, "打开最近文件", "recent", !s.recent_files.is_empty() || !s.recent_dirs.is_empty()));
-            items.push(menu_row(t, "重新打开关闭的文件", "Ctrl+Shift+T", s.can_reopen_closed_file(), State::reopen_closed_file));
+            items.push(menu_row(t, "重新打开关闭的文件", "Ctrl+Shift+T", open && s.can_reopen_closed_file(), State::reopen_closed_file));
             items.push(menu_row(t, "从磁盘重新加载", "", saved, State::reload_active));
             items.push(menu_separator(t));
             items.push(dropdown_item(t, "保存", "Ctrl+S", State::save));
@@ -368,7 +379,7 @@ fn menu_entries(s: &State, t: &Theme, idx: usize) -> Vec<MenuEntry> {
             items.push(menu_separator(t));
             items.push(menu_row(t, "属性…", "", saved, |s, _| s.active_properties()));
             items.push(menu_row(t, "打开文件位置…", "", saved, State::active_open_location));
-            items.push(menu_row(t, "在侧边栏中显示", "", saved, |s, _| { let tree = s.file_view_tree; s.show_file_view(tree); }));
+            items.push(menu_row(t, "在侧边栏中显示", "", saved, State::reveal_active_file));
             items.push(menu_row(t, "删除…", "", saved, |s, _| s.active_delete()));
             items.push(menu_separator(t));
             items.push(dropdown_item(t, "导入…", "", State::import_markdown_dialog));
@@ -380,6 +391,7 @@ fn menu_entries(s: &State, t: &Theme, idx: usize) -> Vec<MenuEntry> {
             items.push(dropdown_item(t, "关闭", "Ctrl+W", State::request_close_active));
         }
         1 => {
+            let content = open && s.has_document_content();
             items.push(menu_row(t, "撤销", "Ctrl+Z", !s.read_only && !s.undo_stack.is_empty(), |s, tx| {
                 if !s.undo(tx) {
                     s.status = "没有可撤销的操作".into();
@@ -391,33 +403,33 @@ fn menu_entries(s: &State, t: &Theme, idx: usize) -> Vec<MenuEntry> {
                 }
             }));
             items.push(menu_separator(t));
-            items.push(menu_row(t, "剪切", "Ctrl+X", !s.read_only && s.has_active_selection(), |s, tx| {
+            items.push(menu_row(t, "剪切", "Ctrl+X", !s.read_only && open && s.has_active_selection(), |s, tx| {
                 s.edit_cut(tx);
             }));
-            items.push(menu_row(t, "复制", "Ctrl+C", s.has_copy_selection(), |s, tx| {
+            items.push(menu_row(t, "复制", "Ctrl+C", open && s.has_copy_selection(), |s, tx| {
                 s.edit_copy(tx);
             }));
-            items.push(menu_row(t, "拷贝图片", "", s.can_copy_image(), |s, tx| s.copy_image_at_caret(tx)));
+            items.push(menu_row(t, "拷贝图片", "", open && s.can_copy_image(), |s, tx| s.copy_image_at_caret(tx)));
             items.push(menu_row(t, "粘贴", "Ctrl+V", !s.read_only, |s, tx| {
                 s.status = "粘贴：正在读取系统剪贴板…".into();
                 tx.request_paste();
             }));
             items.push(menu_separator(t));
-            items.push(menu_row(t, "复制为纯文本", "", s.has_document_content(), |s, tx| { s.edit_copy_as_plain_text(tx); }));
-            items.push(menu_row(t, "复制为 Markdown", "Ctrl+Shift+C", s.has_document_content(), |s, tx| { s.edit_copy_as_markdown(tx); }));
-            items.push(menu_row(t, "复制为 HTML 代码", "", s.has_document_content(), |s, tx| { s.edit_copy_as_html(tx); }));
-            items.push(menu_row(t, "复制内容并简化格式", "", s.has_document_content(), |s, tx| { s.edit_copy_simplified(tx); }));
+            items.push(menu_row(t, "复制为纯文本", "", content, |s, tx| { s.edit_copy_as_plain_text(tx); }));
+            items.push(menu_row(t, "复制为 Markdown", "Ctrl+Shift+C", content, |s, tx| { s.edit_copy_as_markdown(tx); }));
+            items.push(menu_row(t, "复制为 HTML 代码", "", content, |s, tx| { s.edit_copy_as_html(tx); }));
+            items.push(menu_row(t, "复制内容并简化格式", "", content, |s, tx| { s.edit_copy_simplified(tx); }));
             items.push(menu_separator(t));
             items.push(menu_row(t, "粘贴为纯文本", "Ctrl+Shift+V", !s.read_only, State::paste_as_plain_text));
             items.push(menu_separator(t));
             items.push(submenu_row(s, t, "选择", "select", true));
-            items.push(menu_row(t, "上移该行", "Alt+↑", !s.read_only && s.has_document_content(), |s, tx| { s.move_selected_lines(false, tx); }));
-            items.push(menu_row(t, "下移该行", "Alt+↓", !s.read_only && s.has_document_content(), |s, tx| { s.move_selected_lines(true, tx); }));
+            items.push(menu_row(t, "上移该行", "Alt+↑", !s.read_only && content, |s, tx| { s.move_selected_lines(false, tx); }));
+            items.push(menu_row(t, "下移该行", "Alt+↓", !s.read_only && content, |s, tx| { s.move_selected_lines(true, tx); }));
             items.push(menu_separator(t));
-            items.push(menu_row(t, "删除", "", !s.read_only && s.has_document_content(), |s, tx| { s.delete_at_caret(tx); }));
-            items.push(submenu_row(s, t, "删除范围", "delete-range", !s.read_only && s.has_document_content()));
+            items.push(menu_row(t, "删除", "", !s.read_only && content, |s, tx| { s.delete_at_caret(tx); }));
+            items.push(submenu_row(s, t, "删除范围", "delete-range", !s.read_only && content));
             items.push(menu_separator(t));
-            items.push(submenu_row(s, t, "数学工具", "math-tools", s.can_math_tool(crate::app::MathTool::CopyLatex)));
+            items.push(submenu_row(s, t, "数学工具", "math-tools", open && s.can_math_tool(crate::app::MathTool::CopyLatex)));
             items.push(menu_separator(t));
             items.push(submenu_row(s, t, "智能标点", "smart-punctuation", true));
             items.push(submenu_row(s, t, "换行符", "line-endings", !s.read_only));
@@ -434,20 +446,20 @@ fn menu_entries(s: &State, t: &Theme, idx: usize) -> Vec<MenuEntry> {
             items.push(menu_row(t, "表情与符号", "", !s.read_only, State::open_emoji_picker));
         }
         2 => {
-            items.push(MenuEntry::item(MenuItem::new("一级标题").shortcut("Ctrl+1").checked(s.heading_at_caret() == Some(1)).disabled(s.read_only)
-                .on_select_tx(|s: &mut State, tx| { s.dismiss_transient_menus(); s.apply_format(FormatAction::Heading(1), tx); })));
-            items.push(MenuEntry::item(MenuItem::new("二级标题").shortcut("Ctrl+2").checked(s.heading_at_caret() == Some(2)).disabled(s.read_only)
-                .on_select_tx(|s: &mut State, tx| { s.dismiss_transient_menus(); s.apply_format(FormatAction::Heading(2), tx); })));
-            items.push(MenuEntry::item(MenuItem::new("三级标题").shortcut("Ctrl+3").checked(s.heading_at_caret() == Some(3)).disabled(s.read_only)
-                .on_select_tx(|s: &mut State, tx| { s.dismiss_transient_menus(); s.apply_format(FormatAction::Heading(3), tx); })));
-            items.push(MenuEntry::item(MenuItem::new("四级标题").shortcut("Ctrl+4").checked(s.heading_at_caret() == Some(4)).disabled(s.read_only)
-                .on_select_tx(|s: &mut State, tx| { s.dismiss_transient_menus(); s.apply_format(FormatAction::Heading(4), tx); })));
-            items.push(MenuEntry::item(MenuItem::new("五级标题").shortcut("Ctrl+5").checked(s.heading_at_caret() == Some(5)).disabled(s.read_only)
-                .on_select_tx(|s: &mut State, tx| { s.dismiss_transient_menus(); s.apply_format(FormatAction::Heading(5), tx); })));
-            items.push(MenuEntry::item(MenuItem::new("六级标题").shortcut("Ctrl+6").checked(s.heading_at_caret() == Some(6)).disabled(s.read_only)
-                .on_select_tx(|s: &mut State, tx| { s.dismiss_transient_menus(); s.apply_format(FormatAction::Heading(6), tx); })));
+            let heading = if open { s.heading_at_caret() } else { None };
+            for (i, label) in ["一级标题", "二级标题", "三级标题", "四级标题", "五级标题", "六级标题"].into_iter().enumerate() {
+                let level = i as u8 + 1;
+                items.push(MenuEntry::item(MenuItem::new(label)
+                    .shortcut(format!("Ctrl+{level}"))
+                    .checked(heading == Some(level))
+                    .disabled(s.read_only)
+                    .on_select_tx(move |s: &mut State, tx| {
+                        s.dismiss_transient_menus();
+                        s.apply_format(FormatAction::Heading(level), tx);
+                    })));
+            }
             items.push(menu_separator(t));
-            items.push(MenuEntry::item(MenuItem::new("段落").shortcut("Ctrl+0").checked(s.heading_at_caret() == Some(0)).disabled(s.read_only)
+            items.push(MenuEntry::item(MenuItem::new("段落").shortcut("Ctrl+0").checked(heading == Some(0)).disabled(s.read_only)
                 .on_select_tx(|s: &mut State, tx| { s.dismiss_transient_menus(); s.apply_format(FormatAction::Paragraph, tx); })));
             items.push(menu_separator(t));
             items.push(menu_row(t, "提升标题级别", "Ctrl+=", !s.read_only, |s, tx| {
@@ -460,7 +472,7 @@ fn menu_entries(s: &State, t: &Theme, idx: usize) -> Vec<MenuEntry> {
             items.push(submenu_row(s, t, "表格", "table", !s.read_only));
             items.push(menu_row(t, "公式块", "Ctrl+Shift+M", !s.read_only, |s, tx| { s.apply_format(FormatAction::MathBlock, tx); }));
             items.push(menu_row(t, "代码块", "Ctrl+Shift+K", !s.read_only, |s, tx| { s.apply_format(FormatAction::CodeBlock, tx); }));
-            items.push(submenu_row(s, t, "代码工具", "code-tools", s.has_code_at_caret()));
+            items.push(submenu_row(s, t, "代码工具", "code-tools", open && s.has_code_at_caret()));
             items.push(submenu_row(s, t, "警告框", "alerts", !s.read_only));
             items.push(menu_separator(t));
             items.push(menu_row(t, "引用", "Ctrl+Shift+Q", !s.read_only, |s, tx| { s.apply_format(FormatAction::Quote, tx); }));
@@ -474,13 +486,13 @@ fn menu_entries(s: &State, t: &Theme, idx: usize) -> Vec<MenuEntry> {
             items.push(menu_row(t, "任务列表", "Ctrl+Shift+X", !s.read_only, |s, tx| {
                 s.apply_format(FormatAction::TaskList, tx);
             }));
-            items.push(submenu_row(s, t, "任务状态", "task", s.task_at_caret()));
-            items.push(submenu_row(s, t, "列表缩进", "list-indent", s.can_indent_list(true) || s.can_indent_list(false)));
+            items.push(submenu_row(s, t, "任务状态", "task", open && s.task_at_caret()));
+            items.push(submenu_row(s, t, "列表缩进", "list-indent", open && (s.can_indent_list(true) || s.can_indent_list(false))));
             items.push(menu_separator(t));
             items.push(menu_row(t, "在上方插入段落", "", !s.read_only, |s, tx| { s.insert_adjacent_paragraph(false, tx); }));
             items.push(menu_row(t, "在下方插入段落", "", !s.read_only, |s, tx| { s.insert_adjacent_paragraph(true, tx); }));
             items.push(menu_separator(t));
-            items.push(menu_row(t, "链接引用", "", !s.read_only && s.has_inline_object(false), |s, tx| { s.convert_link_to_reference(tx); }));
+            items.push(menu_row(t, "链接引用", "", !s.read_only && open && s.has_inline_object(false), |s, tx| { s.convert_link_to_reference(tx); }));
             items.push(menu_row(t, "脚注", "", !s.read_only, |s, tx| { s.insert_footnote(tx); }));
             items.push(menu_separator(t));
             items.push(menu_row(t, "水平分割线", "", !s.read_only, |s, tx| {
@@ -517,8 +529,8 @@ fn menu_entries(s: &State, t: &Theme, idx: usize) -> Vec<MenuEntry> {
             items.push(menu_row(t, "超链接", "Ctrl+K", !s.read_only, |s, tx| {
                 s.apply_format(FormatAction::Link, tx);
             }));
-            items.push(submenu_row(s, t, "链接操作", "link", s.has_inline_object(false)));
-            items.push(submenu_row(s, t, "图像", "image", !s.read_only || s.has_inline_object(true)));
+            items.push(submenu_row(s, t, "链接操作", "link", open && s.has_inline_object(false)));
+            items.push(submenu_row(s, t, "图像", "image", !s.read_only || open && s.has_inline_object(true)));
             items.push(menu_separator(t));
             items.push(menu_row(t, "清除样式", "Ctrl+\\", !s.read_only, |s, tx| {
                 s.apply_format(FormatAction::ClearFormat, tx);
@@ -539,7 +551,7 @@ fn menu_entries(s: &State, t: &Theme, idx: usize) -> Vec<MenuEntry> {
             items.push(dropdown_item(t, "搜索", "Ctrl+Shift+F", |s, tx| s.open_workspace_search(tx, None)));
             items.push(menu_separator(t));
             items.push(MenuEntry::item(MenuItem::new("源码模式").shortcut("Ctrl+/").checked(s.view_mode == ViewMode::Source)
-                .on_select(|s: &mut State| { s.dismiss_transient_menus(); s.toggle_source(); })));
+                .on_select_tx(|s: &mut State, tx| { s.dismiss_transient_menus(); s.toggle_source(tx); })));
             items.push(MenuEntry::item(MenuItem::new("只读模式").checked(s.read_only)
                 .on_select_tx(|s: &mut State, tx| { s.dismiss_transient_menus(); s.toggle_read_only(tx); })));
             items.push(menu_separator(t));
@@ -556,7 +568,7 @@ fn menu_entries(s: &State, t: &Theme, idx: usize) -> Vec<MenuEntry> {
                 })));
             items.push(MenuEntry::item(MenuItem::new("工具栏").checked(s.show_toolbar)
                 .on_select(|s: &mut State| { s.dismiss_transient_menus(); s.show_toolbar = !s.show_toolbar; s.save_prefs(); })));
-            items.push(MenuEntry::item(MenuItem::new("字数统计窗口").key("menu-word-count").on_select_tx(|s: &mut State, tx| { s.dismiss_transient_menus(); s.commit_block(); s.word_count_open = true; tx.focus_when_shown("word-count-close", false); })));
+            items.push(MenuEntry::item(MenuItem::new("字数统计窗口").key("menu-word-count").on_select_tx(State::open_word_count)));
             items.push(menu_separator(t));
             items.push(dropdown_item(t, "切换全屏", "F11", |_, tx| tx.toggle_full_screen()));
             items.push(MenuEntry::item(MenuItem::new("保持窗口在最前端").checked(s.always_on_top).disabled(s.window_handle.is_none())
@@ -578,6 +590,8 @@ fn menu_entries(s: &State, t: &Theme, idx: usize) -> Vec<MenuEntry> {
             for name in theme::ThemeName::ALL {
                 items.push(theme_choice(t, name, s.current_theme() == name));
             }
+            items.push(menu_separator(t));
+            items.push(submenu_row(s, t, "旧版配色", "rune-themes", true));
         }
         6 => {
             items.push(dropdown_item(t, "快速入门", "", State::open_quick_start));
@@ -605,6 +619,11 @@ fn menu_entries(s: &State, t: &Theme, idx: usize) -> Vec<MenuEntry> {
 fn submenu_entries(s: &State, t: &Theme, id: &str) -> Vec<MenuEntry> {
     let mut items = Vec::new();
     match id {
+        "rune-themes" => {
+            for name in theme::ThemeName::RUNE {
+                items.push(theme_choice(t, name, s.current_theme() == name));
+            }
+        }
         "recent" => {
             for path in s.recent_files.iter().take(10) {
                 let target = path.clone();

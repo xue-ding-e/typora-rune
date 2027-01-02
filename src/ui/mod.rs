@@ -26,7 +26,7 @@ use crate::theme::{
     HEADING_6, Theme,
 };
 
-const MENU_H: f32 = 24.0;
+const MENU_H: f32 = 25.0;
 #[cfg(target_os = "macos")]
 const MAC_TITLEBAR_H: f32 = 38.0;
 const SIDEBAR_HEAD: f32 = 52.0;
@@ -112,11 +112,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(t.editor_bg)
-        .on_window_focus(|s: &mut State, focused, _| {
-            if !focused {
-                s.dismiss_transient_menus();
-            }
-        })
+        .on_window_focus(State::window_focus_changed)
         .on_paste_content(|s: &mut State, content: &rune::ClipboardContent, tx: &mut Tx| {
             if !s.has_blocking_overlay() {
                 s.paste_clipboard_content(content, tx);
@@ -184,7 +180,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(layer.paint_order(80));
     }
     if s.context_menu.is_some() {
-        root = root.child(menu_backdrop(height));
         root = root.child(context_menu_overlay(s, &t, width, height));
     }
     if s.rename_dialog.is_some() {
@@ -314,6 +309,14 @@ fn markdown_style(t: &Theme, editor_size: f32, spacing: f32) -> MarkdownStyle {
         font
     };
     if t.dark {
+        let heading = |style: TextStyle| {
+            let font = scaled(style);
+            if t.name == theme::ThemeName::Night {
+                font.family(rune::tok::Family::Named("Lucida Grande, Corbel, Microsoft YaHei UI"))
+            } else {
+                font
+            }
+        };
         MarkdownStyle::neutral(true)
             .text(t.text)
             .muted(t.muted)
@@ -332,12 +335,12 @@ fn markdown_style(t: &Theme, editor_size: f32, spacing: f32) -> MarkdownStyle {
             .quote(t.quote_rule, 2.0, 30.0, t.quote_text)
             .rule(t.rule)
             .body_font(live_body_style(t, editor_size, spacing))
-            .heading_font(1, scaled(HEADING_1))
-            .heading_font(2, scaled(HEADING_2))
-            .heading_font(3, scaled(HEADING_3))
-            .heading_font(4, scaled(HEADING_4))
-            .heading_font(5, scaled(HEADING_5))
-            .heading_font(6, scaled(HEADING_6))
+            .heading_font(1, heading(HEADING_1))
+            .heading_font(2, heading(HEADING_2))
+            .heading_font(3, heading(HEADING_3))
+            .heading_font(4, heading(HEADING_4))
+            .heading_font(5, heading(HEADING_5))
+            .heading_font(6, heading(HEADING_6))
             .heading_color(t.heading)
             .heading_level_color(4, Color::WHITE)
             .heading_level_color(6, Color::WHITE)
@@ -415,6 +418,35 @@ fn markdown_style(t: &Theme, editor_size: f32, spacing: f32) -> MarkdownStyle {
             .table_tabular_figures(false);
         let serif = t.name.body_family();
         match t.name {
+            theme::ThemeName::GitHub => style
+                .heading_font(6, scaled(TextStyle::new(16.0, 700.0).lh(22.4)))
+                .heading_level_color(6, t.muted)
+                .inline_code_pad(2.0)
+                .table_cell_padding(13.0, 6.0),
+            theme::ThemeName::Newsprint => style
+                .heading_font(1, scaled(TextStyle::new(30.0, 400.0).lh(39.0).family(serif)))
+                .heading_font(2, scaled(TextStyle::new(21.0, 700.0).lh(24.15).family(serif)))
+                .heading_font(3, scaled(TextStyle::new(21.0, 400.0).lh(24.15).family(serif)))
+                .heading_font(4, scaled(TextStyle::new(18.0, 700.0).lh(27.0).family(serif)))
+                .heading_rule(1, t.rule, 10.0)
+                .heading_rule(2, Color::TRANSPARENT, 0.0)
+                .quote(t.quote_rule, 5.0, 15.0, t.quote_text),
+            theme::ThemeName::Pixyll => style
+                .heading_font(1, scaled(TextStyle::new(32.0, 700.0).lh(40.0)))
+                .heading_font(2, scaled(TextStyle::new(24.0, 700.0).lh(32.0)))
+                .heading_font(3, scaled(TextStyle::new(20.0, 700.0).lh(24.0)))
+                .heading_rule(1, Color::TRANSPARENT, 0.0)
+                .heading_rule(2, Color::TRANSPARENT, 0.0)
+                .quote(t.quote_rule, 5.0, 12.0, t.quote_text)
+                .table_cell_padding(12.0, 12.0),
+            theme::ThemeName::Whitey => style
+                .heading_font(1, scaled(TextStyle::new(57.0, 400.0).lh(76.0).family(serif)))
+                .heading_font(2, scaled(TextStyle::new(28.5, 400.0).lh(42.0).family(serif)))
+                .heading_font(3, scaled(TextStyle::new(22.2, 400.0).lh(34.0).family(serif)))
+                .heading_rule(1, Color::TRANSPARENT, 0.0)
+                .heading_rule(2, Color::srgb(0x2F2F2F), 6.0)
+                .quote(t.quote_rule, 1.0, 15.0, t.quote_text)
+                .table_cell_padding(8.0, 8.0),
             theme::ThemeName::Parchment => style
                 .body_font(live_body_style(t, editor_size, spacing))
                 .heading_font(1, scaled(TextStyle::new(30.0, 400.0).lh(40.0).family(serif)))

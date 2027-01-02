@@ -246,6 +246,7 @@ impl State {
             }
         }
         if matches!(action, FormatAction::Link) && self.active_block_is_rich() { return self.begin_rich_link(tx); }
+        let editing_before = self.editing_block.is_some();
         let undo_depth = self.undo_stack.len();
         let redo_before = self.redo_stack.clone();
         let observed_before = self.undo_observed.clone();
@@ -423,6 +424,13 @@ impl State {
             FormatAction::TaskComplete => self.set_task_at_caret(true),
             FormatAction::TaskIncomplete => self.set_task_at_caret(false),
         };
+        // A completed highlight stays rendered so the next command can
+        // toggle the same source span without exposing its delimiters.
+        let rendered_highlight = matches!(action, FormatAction::Highlight)
+            && !self.selection_range().is_empty();
+        if editing_before && self.editing_block.is_none() && !rendered_highlight {
+            self.resume_live_selection(tx);
+        }
         if changed {
             // Formatting in Live mode must stay in the visual editor. Source
             // mode remains explicit and keeps its source-editor focus.
@@ -1072,8 +1080,8 @@ impl State {
             return edit.marks().iter().filter(|m| m.start <= caret && caret <= m.end)
                 .min_by_key(|m| m.end - m.start).map(|m| m.start..m.end);
         }
-        use rune_markdown::{Event, Options, Parser, Tag};
-        Parser::new_ext(&edit.text, Options::all()).into_offset_iter().filter_map(|(event, range)| {
+        use rune_markdown::{Event, Parser, Tag};
+        Parser::new_ext(&edit.text, crate::markdown::document_options()).into_offset_iter().filter_map(|(event, range)| {
             if range.start <= caret && caret <= range.end && matches!(event,
                 Event::Start(Tag::Strong | Tag::Emphasis | Tag::Strikethrough | Tag::Link { .. }) | Event::Code(_)) {
                 Some(range)
@@ -1099,8 +1107,8 @@ impl State {
         let Some((source, caret)) = self.structural_source() else { return false; };
         // Lists contain independent paragraph-level items. Delete the deepest
         // matching item and its descendants, never the enclosing sibling list.
-        use rune_markdown::{Event, Options, Parser, Tag};
-        let item = Parser::new_ext(&source, Options::all()).into_offset_iter().filter_map(|(event, range)| {
+        use rune_markdown::{Event, Parser, Tag};
+        let item = Parser::new_ext(&source, crate::markdown::document_options()).into_offset_iter().filter_map(|(event, range)| {
             if matches!(event, Event::Start(Tag::Item)) && range.start <= caret && caret < range.end { Some(range) } else { None }
         }).min_by_key(|range| range.len());
         if let Some(item) = item {
@@ -1242,7 +1250,7 @@ impl State {
         let before = text.get(..caret)?;
         let start = before.rfind('\n').map_or(0, |i| i + 1);
         let end = text[caret..].find('\n').map_or(text.len(), |i| caret + i);
-        Parser::new_ext(text, Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES)
+        Parser::new_ext(text, Options::ENABLE_TASKLISTS | crate::markdown::table_options())
             .into_offset_iter()
             .find_map(|(event, range)| {
                 if matches!(event, Event::TaskListMarker(_))

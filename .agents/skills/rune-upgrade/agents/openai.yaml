@@ -1,0 +1,4 @@
+interface:
+  display_name: "升级 Typora Rune 框架"
+  short_description: "更新 Rune 依赖并检查编辑、导出和多平台兼容性，维护升级记录"
+  default_prompt: "使用 $rune-upgrade 升级本仓库的 Rune，修复回归并更新测试、文档和仓库规则。"

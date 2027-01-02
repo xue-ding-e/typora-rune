@@ -1,0 +1,6 @@
+[
+  { "t": 0.25, "type": "tap", "key": "writing-editor" },
+  { "t": 0.5, "type": "type", "text": "重启后仍能看到" },
+  { "t": 1.2, "type": "tap", "key": "menu-item-5" },
+  { "t": 1.45, "type": "tap", "key": "theme-choice-night" }
+]

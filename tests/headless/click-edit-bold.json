@@ -1,5 +1,5 @@
 [
-  { "t": 0.2, "type": "tap", "key": "write" },
+  { "t": 0.2, "type": "tap", "key": "edit-block-10" },
   { "t": 0.4, "type": "key", "name": "a", "cmd": true },
   { "t": 0.55, "type": "key", "name": "b", "cmd": true }
 ]

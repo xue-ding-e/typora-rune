@@ -83,9 +83,21 @@ New-Item -ItemType Directory -Force -Path $distDir | Out-Null
 Copy-Item -LiteralPath $exePath -Destination (Join-Path $distDir "typora-rune.exe")
 Copy-Item -LiteralPath (Join-Path $projectRoot "fixtures") -Destination (Join-Path $distDir "fixtures") -Recurse
 Copy-Item -LiteralPath (Join-Path $projectRoot "README.md") -Destination (Join-Path $distDir "README.md")
-Copy-Item -LiteralPath "CHANGELOG.md","THIRD_PARTY_NOTICES.md" -Destination $distDir
+Copy-Item -LiteralPath "CHANGELOG.md","THIRD_PARTY_NOTICES.md","CONTRIBUTING.md","Cargo.lock","rust-toolchain.toml" -Destination $distDir
 Copy-Item -LiteralPath "assets/unicode/UNICODE-LICENSE.txt" -Destination $distDir
 Copy-Item -LiteralPath (Join-Path $projectRoot "docs") -Destination (Join-Path $distDir "docs") -Recurse
+New-Item -ItemType Directory -Path (Join-Path $distDir "parity") | Out-Null
+Copy-Item -LiteralPath "parity/README.md","parity/ledger.json" -Destination (Join-Path $distDir "parity")
+
+# CI files stay in the repository. Keep their documentation links usable
+# when reading the portable package outside a checkout.
+$sourceBase = "https://github.com/xue-ding-e/typora-rune/blob/main/"
+$docPath = Join-Path $distDir "docs/CI_CD.md"
+$doc = [IO.File]::ReadAllText($docPath)
+foreach ($ref in @(".cnb.yml", "scripts/package-ci.sh")) {
+    $doc = $doc.Replace("](../$ref)", "]($sourceBase$ref)")
+}
+[IO.File]::WriteAllText($docPath, $doc, [Text.UTF8Encoding]::new($false))
 
 $guide = @"
 Typora Rune — Windows x64 便携版（$Profile 构建）
@@ -94,6 +106,8 @@ Typora Rune — Windows x64 便携版（$Profile 构建）
 启动
 ----
 双击 typora-rune.exe。首次启动为一张空白页，可以直接输入。
+新配置默认使用 GitHub。深色界面可在“主题”中选择 Night。旧版配色仍可在“主题 → 旧版配色”中选择。
+打开菜单后，左右移动鼠标即可切换分组。按 Esc 逐层收起菜单，或切到其他程序一次收起。
 应用为纯 Rune 原生 GPU 界面，不需要安装 Node、Electron 或浏览器。
 
 内置示例
@@ -106,6 +120,9 @@ fixtures\workspace-demo\ 可在应用内用 Ctrl+Shift+O 打开的真实工作�
 单击段落                进入块级编辑；Ctrl+Enter 完成，Esc 退出并保留输入
 Ctrl+/                 切换实时预览 / Markdown 源码
 Ctrl+F / Ctrl+H        查找 / 查找替换
+Ctrl+P                 快速打开，按 ↑ 或 ↓ 选择结果，按 Enter 打开
+Ctrl+Shift+F           搜索工作区
+Ctrl+Shift+2 / 3       切换文档列表和文件树，文件树中选中文件后可按 F2 重命名
 Ctrl+S / Ctrl+Shift+S  保存 / 另存为
 Ctrl+O / Ctrl+Shift+O  打开文件 / 打开文件夹工作区
 Ctrl+Shift+T           重新打开最近关闭的文件

@@ -1,6 +1,6 @@
 //! Link and image operations share the Markdown parser's source offsets.
 use super::*;
-use rune_markdown::{Event, Options, Parser, Tag, TagEnd};
+use rune_markdown::{Event, Parser, Tag, TagEnd};
 
 #[derive(Debug)]
 struct InlineObject {
@@ -13,7 +13,7 @@ struct InlineObject {
 
 fn object_at(text: &str, caret: usize, image: bool) -> Option<InlineObject> {
     let mut stack: Vec<InlineObject> = Vec::new();
-    for (event, range) in Parser::new_ext(text, Options::all()).into_offset_iter() {
+    for (event, range) in Parser::new_ext(text, crate::markdown::document_options()).into_offset_iter() {
         match event {
             Event::Start(Tag::Link { dest_url, title, .. } | Tag::Image { dest_url, title, .. }) => {
                 let is_image = text[range.clone()].starts_with("![");
@@ -68,7 +68,7 @@ impl State {
         let label = &source[object.label.clone()];
         let tail = &source[object.label.end..object.range.end];
         let Some(target) = tail.strip_prefix("](").and_then(|v| v.strip_suffix(')')) else { return false; };
-        let parser = Parser::new_ext(&source, Options::all());
+        let parser = Parser::new_ext(&source, crate::markdown::document_options());
         let name = (1..).map(|index| format!("ref-{index}")).find(|id| parser.reference_definitions().get(id).is_none()).unwrap();
         let target = target.to_owned();
         let link = format!("[{label}][{name}]");

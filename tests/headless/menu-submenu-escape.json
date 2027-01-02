@@ -1,0 +1,5 @@
+[
+  { "t": 0.25, "type": "tap", "key": "menu-item-0" },
+  { "t": 0.5, "type": "tap", "key": "submenu-export" },
+  { "t": 0.75, "type": "key", "name": "Escape" }
+]

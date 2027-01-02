@@ -1,0 +1,7 @@
+[
+  { "t": 0.25, "type": "tap", "key": "menu-item-0" },
+  { "t": 0.5, "type": "tap", "key": "submenu-export" },
+  { "t": 0.75, "focus": false },
+  { "t": 1, "focus": true },
+  { "t": 1.25, "type": "move", "key": "menu-item-4" }
+]

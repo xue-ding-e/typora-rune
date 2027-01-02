@@ -19,7 +19,7 @@ fn table_target(text: &str, caret: usize) -> Option<TableTarget> {
     let mut table = None;
     let mut row = None;
     let mut containers = 0usize;
-    for (event, range) in Parser::new_ext(text, Options::ENABLE_TABLES | Options::NO_TABLE_CELL_PADDING).into_offset_iter() {
+    for (event, range) in Parser::new_ext(text, crate::markdown::table_options() | Options::NO_TABLE_CELL_PADDING).into_offset_iter() {
         match event {
             Event::Start(Tag::BlockQuote(_) | Tag::List(_) | Tag::Item) => containers += 1,
             Event::End(TagEnd::BlockQuote(_) | TagEnd::List(_) | TagEnd::Item) => containers = containers.saturating_sub(1),

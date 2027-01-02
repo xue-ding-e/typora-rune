@@ -1,0 +1,6 @@
+[
+  { "t": 0.25, "type": "key", "name": "o", "cmd": true, "shift": true },
+  { "t": 0.5, "type": "file-dialog", "path": "scratch/tree" },
+  { "t": 0.75, "type": "tap", "key": "group-a" },
+  { "t": 1, "type": "key", "name": "2", "cmd": true, "shift": true }
+]

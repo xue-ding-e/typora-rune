@@ -10,6 +10,7 @@ pub struct HistorySnapshot {
     pub doc_text: String,
     pub doc_anchor: usize,
     pub doc_focus: usize,
+    pub writing: bool,
     pub editing_block: Option<usize>,
     pub block_range: Option<Range<usize>>,
     pub block_text: String,

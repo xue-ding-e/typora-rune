@@ -2,8 +2,6 @@ use std::ops::Range;
 
 use rune::{Mark, MarkRange, TextEdit};
 
-/// Human-readable heading label for the outline: strips emphasis/strike/code
-/// markers and reduces links/images to their visible text.
 /// Remove inline HTML/XML-like tags while retaining their text content.
 pub fn strip_inline_html_tags(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
@@ -28,62 +26,19 @@ pub fn strip_inline_html_tags(input: &str) -> String {
     out
 }
 
+/// Use the same delimiter rules as the editor for file previews and clear-format.
 pub fn plain_outline_title(raw: &str) -> String {
-    let mut out = String::new();
-    let chars: Vec<char> = raw.chars().collect();
-    let mut i = 0usize;
-    while i < chars.len() {
-        let ch = chars[i];
-        if ch == '\\' && i + 1 < chars.len() {
-            out.push(chars[i + 1]);
-            i += 2;
-            continue;
+    use rune_markdown::{Event, Parser};
+    let mut out = String::with_capacity(raw.len());
+    for (event, range) in Parser::new_inline(raw, super::strike_options()).into_offset_iter() {
+        match event {
+            Event::Text(text) | Event::Code(text) => out.push_str(&text),
+            Event::InlineHtml(tag) if super::is_html_break(&tag) => out.push(' '),
+            Event::Start(_) | Event::End(_) => {}
+            _ => out.push_str(&raw[range]),
         }
-        if ch == '`' {
-            let run = chars[i..].iter().take_while(|c| **c == '`').count();
-            i += run;
-            continue;
-        }
-        let is_image = ch == '!' && i + 1 < chars.len() && chars[i + 1] == '[';
-        if is_image || ch == '[' {
-            let label_start = if is_image { i + 2 } else { i + 1 };
-            if let Some(close) = chars[label_start..]
-                .iter()
-                .position(|c| *c == ']')
-                .map(|p| label_start + p)
-            {
-                let after = close + 1;
-                if after < chars.len() && chars[after] == '(' {
-                    if let Some(paren) = chars[after..]
-                        .iter()
-                        .position(|c| *c == ')')
-                        .map(|p| after + p)
-                    {
-                        let label: String = chars[label_start..close].iter().collect();
-                        out.push_str(&plain_outline_title(&label));
-                        i = paren + 1;
-                        continue;
-                    }
-                }
-            }
-        }
-        if ch == '*' || ch == '~' {
-            i += 1;
-            continue;
-        }
-        if ch == '_' {
-            let prev_alnum = out.chars().next_back().is_some_and(char::is_alphanumeric);
-            let next_alnum = chars.get(i + 1).is_some_and(|c| c.is_alphanumeric());
-            if prev_alnum && next_alnum {
-                out.push('_');
-            }
-            i += 1;
-            continue;
-        }
-        out.push(ch);
-        i += 1;
     }
-    out.trim().to_string()
+    out.trim().to_owned()
 }
 
 // ─────────────────────── top-level Markdown blocks ───────────────────────
@@ -180,10 +135,10 @@ pub fn starts_block(line: &str) -> bool {
 /// prefixes alone (loose lists, lazy quote continuations and indented code).
 /// Keep the source indentation and trailing spaces, excluding blank separators.
 fn parsed_container_ranges(text: &str, offset: usize) -> Vec<Range<usize>> {
-    use rune_markdown::{Event, Options, Parser, Tag};
+    use rune_markdown::{Event, Parser, Tag};
     let mut depth = 0usize;
     let mut result = Vec::new();
-    for (event, range) in Parser::new_ext(&text[offset..], Options::all()).into_offset_iter() {
+    for (event, range) in Parser::new_ext(&text[offset..], super::document_options()).into_offset_iter() {
         match event {
             Event::Start(tag) => {
                 if depth == 0 && matches!(tag, Tag::List(_) | Tag::BlockQuote(_) | Tag::CodeBlock(_) | Tag::Table(_)) {
@@ -373,7 +328,7 @@ pub fn block_kind(source: &str) -> BlockKind {
     } else if first.trim_start().starts_with('>') {
         BlockKind::Quote
     } else if first.trim_start().starts_with('|') || (first.contains('|') && matches!(
-        rune_markdown::Parser::new_ext(source, rune_markdown::Options::ENABLE_TABLES).next(),
+        rune_markdown::Parser::new_ext(source, super::table_options()).next(),
         Some(rune_markdown::Event::Start(rune_markdown::Tag::Table(_)))
     )) {
         BlockKind::Table
@@ -396,7 +351,7 @@ fn parse_rich_inline(source: &str) -> Option<TextEdit> {
         if !mark.same_kind(expected) || from == at { return None; }
         Some(MarkRange::new(from..at, mark))
     };
-    for (event, range) in Parser::new_inline(source, Options::ENABLE_STRIKETHROUGH | Options::ENABLE_MATH).into_offset_iter() {
+    for (event, range) in Parser::new_inline(source, super::strike_options() | Options::ENABLE_MATH).into_offset_iter() {
         let start = visible.len();
         match event {
             Event::Start(Tag::Link { link_type: LinkType::Inline, dest_url, title, .. }) if title.is_empty() && valid_rich_link(&dest_url) => stack.push((Mark::Link(dest_url.into_owned()), start)),
@@ -455,6 +410,25 @@ pub fn markdown_from_rich_edit(edit: &TextEdit) -> String {
 /// Serialize marks and translate the visible selection to source byte offsets.
 /// At a mark boundary the caret stays inside the marker pair.
 pub fn markdown_from_rich_edit_with_selection(edit: &TextEdit) -> (String, usize, usize) {
+    serialize_rich_edit(edit, |_, _| {})
+}
+
+/// Inverse of the caret mapping below for an exactly round-trippable block.
+/// Formatting delimiters and link destinations have no glyph of their own.
+/// Map each boundary to the next visible character, or the end of the field.
+pub(crate) fn select_rich_source_range(edit: &mut TextEdit, anchor: usize, focus: usize) {
+    let mut visible = [edit.text.len(); 2];
+    serialize_rich_edit(edit, |at, source| {
+        for (index, target) in [anchor, focus].into_iter().enumerate() {
+            if source >= target {
+                visible[index] = visible[index].min(at);
+            }
+        }
+    });
+    edit.set_selection(visible[0], visible[1]);
+}
+
+fn serialize_rich_edit(edit: &TextEdit, mut offset: impl FnMut(usize, usize)) -> (String, usize, usize) {
     struct MarkerEvent {
         opening: bool,
         marker: String,
@@ -528,7 +502,7 @@ pub fn markdown_from_rich_edit_with_selection(edit: &TextEdit) -> (String, usize
     });
     // Escape literal label punctuation, but not inside code spans. Map the
     // visible caret as each source byte sequence is emitted, including escapes.
-    let append_text = |output: &mut String, selection: &mut [Option<usize>; 2], from: usize, to: usize| {
+    let mut append_text = |output: &mut String, selection: &mut [Option<usize>; 2], from: usize, to: usize| {
         for (local, ch) in edit.text[from..to].char_indices() {
             let at = from + local;
             for (idx, target) in targets.iter().enumerate() {
@@ -540,6 +514,7 @@ pub fn markdown_from_rich_edit_with_selection(edit: &TextEdit) -> (String, usize
                     && !edit.marks().iter().any(|m| within(m) && m.mark == Mark::Code)
                 { output.push('\\'); }
             }
+            offset(at, output.len());
             output.push(ch);
         }
     };

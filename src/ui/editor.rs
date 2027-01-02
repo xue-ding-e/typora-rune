@@ -1,20 +1,22 @@
 use super::*;
 
-pub(crate) fn content_width(window_width: f32, sidebar_open: bool, sidebar_width: f32) -> f32 {
+fn content_width(window_width: f32, sidebar_open: bool, sidebar_width: f32, name: theme::ThemeName) -> f32 {
     let available = window_width - if sidebar_open { sidebar_width } else { 0.0 };
-    let preferred: f32 = if window_width >= 1800.0 {
-        1200.0
-    } else if window_width >= 1400.0 {
-        1024.0
-    } else {
-        914.0
+    let [base, medium, large] = match name {
+        theme::ThemeName::GitHub => [860.0, 1024.0, 1200.0],
+        theme::ThemeName::Newsprint => [640.0, 914.0, 914.0],
+        theme::ThemeName::Pixyll => [914.0, 1100.0, 1200.0],
+        theme::ThemeName::Whitey => [960.0, 1100.0, 1100.0],
+        _ => [914.0, 1024.0, 1200.0],
     };
+    let preferred: f32 = if window_width >= 1800.0 { large }
+        else if window_width >= 1400.0 { medium } else { base };
     // The reference width includes 30 points of padding on each side.
     (preferred.min(available) - 60.0).max(1.0)
 }
 
 pub(crate) fn editor(s: &State, t: &Theme, window_width: f32) -> El {
-    let width = content_width(window_width, s.sidebar_open, s.sidebar_width);
+    let width = content_width(window_width, s.sidebar_open, s.sidebar_width, t.name);
     let mut area = col()
         .key("editor-area")
         .grow(1.0)
@@ -24,10 +26,12 @@ pub(crate) fn editor(s: &State, t: &Theme, window_width: f32) -> El {
         .fill(t.editor_bg);
     if s.show_toolbar { area = area.child(format_toolbar(s, t)); }
     if s.find_bar_open && !s.find_open {
-        area = area.child(find_bar(s, t));
+        let available = window_width - if s.sidebar_open { s.sidebar_width } else { 0.0 };
+        area = area.child(find_bar(s, t, available));
     }
     match s.view_mode {
         ViewMode::Live if !s.read_only && s.editing_block.is_none()
+            && !s.find_bar_open
             && (s.doc().text.text.is_empty() || s.writing_doc == Some(s.doc().id)) =>
         {
             // There is no rendered Markdown block to click on an empty page.
@@ -51,10 +55,13 @@ pub(crate) fn editor(s: &State, t: &Theme, window_width: f32) -> El {
             .pb(32.0)
             .color(t.text)
             .fill(t.editor_bg)
+            .selection_color(t.selection)
             .on_edit(|s: &mut State| &mut s.doc_mut().text)
             .on_input_key(crate::commands::editor_key)
             .on_focus_change(move |s: &mut State, focused, _| {
-                if !focused && s.writing_doc == Some(id) {
+                if !focused && s.writing_doc == Some(id)
+                    && !s.has_blocking_overlay() && !s.find_open && !s.find_bar_open
+                {
                     s.writing_doc = None;
                 }
             })
@@ -277,6 +284,7 @@ pub(crate) fn editor(s: &State, t: &Theme, window_width: f32) -> El {
             .padding(36.0)
             .fill(t.editor_bg)
             .color(t.text)
+            .selection_color(t.selection)
             .on_edit(|s: &mut State| &mut s.doc_mut().text)
             .on_input_key(crate::commands::editor_key)
             .on_input_change(|s: &mut State, tx: &mut Tx| {
@@ -299,8 +307,10 @@ pub(crate) fn editor(s: &State, t: &Theme, window_width: f32) -> El {
 /// active editable paragraph. Raw source/code keeps its separate monospace style.
 pub(crate) fn live_body_style(t: &Theme, size: f32, spacing: f32) -> TextStyle {
     let (size, line) = match t.name {
-        theme::ThemeName::Ink => (size, 1.625),
-        theme::ThemeName::Pearl => (size, 1.6),
+        theme::ThemeName::Night | theme::ThemeName::Ink => (size, 1.625),
+        theme::ThemeName::GitHub | theme::ThemeName::Pearl => (size, 1.6),
+        theme::ThemeName::Pixyll => (size * 1.125, 1.5 / 1.125),
+        theme::ThemeName::Whitey => (size * 19.0 / 16.0, 1.53),
         theme::ThemeName::Reed => (size + 2.0, 1.5),
         _ => (size, 1.5),
     };
@@ -342,7 +352,8 @@ where
         .label(accessible.to_string())
         .h(27.0)
         .min_w(28.0)
-        .px(8.0)
+        .px(6.0)
+        .preserve_focus_on_press(true)
         .items_center()
         .justify_center()
         .radius(4.0)
@@ -361,7 +372,7 @@ where
         .on_press(action)
 }
 
-pub(crate) fn find_bar(s: &State, t: &Theme) -> El {
+pub(crate) fn find_bar(s: &State, t: &Theme, available: f32) -> El {
     let matches = s.find_matches();
     let count = matches.len();
     let current = if count == 0 {
@@ -376,22 +387,26 @@ pub(crate) fn find_bar(s: &State, t: &Theme) -> El {
     } else {
         format!("{current}/{count}")
     };
-    let mut bar = row()
+    // At the minimum window width a fully extended sidebar leaves only
+    // 440 points. Give replace its own row instead of clipping its buttons.
+    let stacked = s.replace_open && available < 960.0;
+    let controls = || row().w_full().h(40.0).px(10.0).gap(4.0).items_center();
+    let mut panel = col()
         .key("find-bar")
+        .on_escape(State::dismiss_sidebar_find)
         .w_full()
-        .h(44.0)
-        .px(14.0)
-        .gap(7.0)
-        .items_center()
+        .py(2.0)
         .fill(t.overlay_bg)
-        .border_sides([0.0, 0.0, 1.0, 0.0], t.overlay_border)
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.overlay_border);
+    let close = || find_button(t, "find-close", "关闭查找", "×", false, State::dismiss_sidebar_find);
+    let mut bar = controls()
         .child(text("查找").font(FONT_SMALL).color(t.footer_text))
         .child(
             text_input(&s.find_query, find_input_style(t))
                 .key("find-input")
                 .label("查找内容")
                 .placeholder("查找…", t.tab_inactive)
-                .w(320.0)
+                .grow(1.0).min_w(80.0).max_w(320.0)
                 .h(28.0)
                 .px(10.0)
                 .radius(4.0)
@@ -399,6 +414,10 @@ pub(crate) fn find_bar(s: &State, t: &Theme) -> El {
                 .border(1.0, t.overlay_border)
                 .color(t.code_text)
                 .on_edit(|s: &mut State| &mut s.find_query)
+                .on_focus_change(|s: &mut State, focused, _| {
+                    if focused { s.last_find_was_replace = false; }
+                })
+                .on_input_key(State::find_input_key)
                 .on_input_change(|s: &mut State, _tx: &mut Tx| s.find_query_changed())
                 .on_submit(|s: &mut State, tx: &mut Tx| s.next_match(true, tx)),
         )
@@ -436,14 +455,19 @@ pub(crate) fn find_bar(s: &State, t: &Theme) -> El {
             |s: &mut State, tx: &mut Tx| s.next_match(true, tx),
         ));
     if s.replace_open {
+        if stacked {
+            panel = panel.child(bar.child(close()));
+            bar = controls().child(text("替换").font(FONT_SMALL).color(t.footer_text));
+        } else {
+            bar = bar.child(el().w(1.0).h(20.0).mx(3.0).fill(t.overlay_border));
+        }
         bar = bar
-            .child(el().w(1.0).h(20.0).mx(3.0).fill(t.overlay_border))
             .child(
                 text_input(&s.replace_query, find_input_style(t))
                     .key("replace-input")
                     .label("替换为")
                     .placeholder("替换为…", t.tab_inactive)
-                    .w(250.0)
+                    .grow(1.0).min_w(80.0).max_w(if stacked { 320.0 } else { 250.0 })
                     .h(28.0)
                     .px(10.0)
                     .radius(4.0)
@@ -451,6 +475,9 @@ pub(crate) fn find_bar(s: &State, t: &Theme) -> El {
                     .border(1.0, t.overlay_border)
                     .color(t.code_text)
                     .on_edit(|s: &mut State| &mut s.replace_query)
+                    .on_focus_change(|s: &mut State, focused, _| {
+                        if focused { s.last_find_was_replace = true; }
+                    })
                     .on_submit(|s: &mut State, tx: &mut Tx| s.replace_current(tx)),
             )
             .child(find_button(
@@ -472,15 +499,8 @@ pub(crate) fn find_bar(s: &State, t: &Theme) -> El {
                 },
             ));
     }
-    bar = bar.child(find_button(
-        t,
-        "find-close",
-        "关闭查找",
-        "×",
-        false,
-        |s: &mut State, _tx: &mut Tx| s.close_find(),
-    ));
-    bar
+    if !stacked { bar = bar.child(close()); }
+    panel.child(bar)
 }
 
 pub(crate) fn editor_footer(s: &State, t: &Theme) -> El {
@@ -505,6 +525,7 @@ pub(crate) fn editor_footer(s: &State, t: &Theme) -> El {
         .key("footer-source")
         .role("button")
         .label("切换源码模式")
+        .preserve_focus_on_press(true)
         .h_full()
         .w(34.0)
         .justify_center()
@@ -525,7 +546,7 @@ pub(crate) fn editor_footer(s: &State, t: &Theme) -> El {
                     t.footer_text
                 }),
         )
-        .on_press(|s: &mut State| s.toggle_source());
+        .on_press(State::toggle_source);
     let mut left = row()
         .items_center()
         .gap(2.0)
@@ -550,9 +571,12 @@ pub(crate) fn editor_footer(s: &State, t: &Theme) -> El {
         .justify_between()
         .child(left)
         .child(
-            text(format!("{} 词", word_count(&s.doc().text.text)))
-                .font(FONT_STATUS)
-                .color(t.footer_text),
+            row().key("footer-word-count").role("button").label("字数统计")
+                .h_full().px(8.0).items_center().cursor(Cursor::Pointer)
+                .hover_fill(t.file_hover_bg).preserve_focus_on_press(true)
+                .child(text(format!("{} 词", word_count(&s.current_markdown())))
+                    .font(FONT_STATUS).color(t.footer_text))
+                .on_press(State::open_word_count),
         )
 }
 

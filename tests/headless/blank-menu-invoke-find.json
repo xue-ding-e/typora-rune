@@ -1,0 +1,9 @@
+[
+  { "t": 0.25, "type": "tap", "key": "writing-editor" },
+  { "t": 0.5, "type": "type", "text": "两边" },
+  { "t": 0.75, "type": "tap", "key": "menu-item-1" },
+  { "t": 1, "type": "tap", "key": "submenu-find" },
+  { "t": 1.25, "type": "key", "name": "Right" },
+  { "t": 1.5, "type": "key", "name": "Enter" },
+  { "t": 1.75, "type": "type", "text": "边" }
+]

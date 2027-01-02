@@ -6,6 +6,7 @@ pub struct CloseConfirmation {
     pub doc_id: u32,
     pub action: PendingAction,
     pub error: Option<String>,
+    resume_block: bool,
     discarded: Vec<u32>,
 }
 
@@ -15,9 +16,10 @@ impl State {
         if self.close_confirm.is_some() {
             return false;
         }
+        let resume_block = self.editing_block.is_some();
         self.commit_block();
         if let Some(doc) = self.docs.iter().find(|doc| doc.dirty) {
-            self.confirm(doc.id, PendingAction::Exit(intent), tx);
+            self.confirm(doc.id, PendingAction::Exit(intent), resume_block, tx);
             return false;
         }
         true
@@ -27,10 +29,11 @@ impl State {
         if self.close_confirm.is_some() {
             return;
         }
+        let resume_block = self.editing_block.is_some();
         self.commit_block();
         let doc = self.doc();
         if doc.dirty {
-            self.confirm(doc.id, PendingAction::CloseDocument, tx);
+            self.confirm(doc.id, PendingAction::CloseDocument, resume_block, tx);
         } else {
             self.remove_document(doc.id, tx, "已关闭");
         }
@@ -40,23 +43,26 @@ impl State {
         if self.close_confirm.is_some() {
             return;
         }
+        let resume_block = self.editing_block.is_some();
         self.commit_block();
         if let Some(doc) = self.docs.iter().find(|doc| doc.dirty) {
-            self.confirm(doc.id, action, tx);
+            self.confirm(doc.id, action, resume_block, tx);
         } else {
             self.finish_action(action, &[], tx);
         }
     }
 
-    fn confirm(&mut self, doc_id: u32, action: PendingAction, tx: &mut Tx) {
-        self.menu = None;
+    fn confirm(&mut self, doc_id: u32, action: PendingAction, resume_block: bool, tx: &mut Tx) {
+        self.dismiss_transient_menus();
         self.close_confirm = Some(CloseConfirmation {
             doc_id,
             action,
+            resume_block,
             error: None,
             discarded: Vec::new(),
         });
         tx.set_document_edited(true);
+        tx.focus_when_shown("close-save", true);
     }
 
     pub fn cancel_close(&mut self, tx: &mut Tx) {
@@ -65,6 +71,10 @@ impl State {
                 tx.cancel_quit();
             }
             tx.set_document_edited(self.doc().dirty);
+            if confirm.resume_block {
+                self.resume_live_selection(tx);
+            }
+            self.restore_input_focus(tx);
         }
     }
 
@@ -166,6 +176,7 @@ impl State {
             confirm.doc_id = doc.id;
             confirm.error = None;
             self.close_confirm = Some(confirm);
+            tx.focus_when_shown("close-save", true);
             return;
         }
         self.finish_action(confirm.action, &confirm.discarded, tx);

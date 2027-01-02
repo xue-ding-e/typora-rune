@@ -150,7 +150,7 @@ impl ImportTemp {
 impl Drop for ImportTemp { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
 
 pub fn import_text(source: &Path) -> Result<ImportedDocument, String> {
-    use rune_markdown::{Event, Options, Parser, Tag};
+    use rune_markdown::{Event, Parser, Tag};
     let reader = match source.extension().and_then(|v| v.to_str()).map(str::to_ascii_lowercase).as_deref() {
         Some("docx") => "docx",
         Some("rst") => "rst",
@@ -167,7 +167,7 @@ pub fn import_text(source: &Path) -> Result<ImportedDocument, String> {
     if !media_root.exists() { return Ok(result); }
     let root = media_root.canonicalize().map_err(|err| err.to_string())?;
     let mut files = std::collections::BTreeMap::<PathBuf, String>::new();
-    for (event, range) in Parser::new_ext(&result.markdown, Options::all()).into_offset_iter() {
+    for (event, range) in Parser::new_ext(&result.markdown, crate::markdown::document_options()).into_offset_iter() {
         let Event::Start(Tag::Image { dest_url, .. }) = event else { continue; };
         if !dest_url.starts_with("media/") { continue; }
         let resolved = temp.0.join(dest_url.as_ref()).canonicalize().map_err(|_| "Word 嵌入图片提取失败")?;

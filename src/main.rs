@@ -12,23 +12,23 @@ mod ui;
 mod export;
 
 /// Visible build label in the window title, About card and `--version`.
-pub const BUILD_LABEL: &str = "v65";
+pub const BUILD_LABEL: &str = "v67";
 pub const PROJECT_HOME: &str = env!("CARGO_PKG_HOMEPAGE");
 pub const PROJECT_ISSUES: &str = concat!(env!("CARGO_PKG_HOMEPAGE"), "/issues");
 pub const PROJECT_RELEASES: &str = concat!(env!("CARGO_PKG_HOMEPAGE"), "/releases");
-pub const WINDOW_TITLE: &str = "Typora Rune v65";
+pub const WINDOW_TITLE: &str = "Typora Rune v67";
 
 use rune::{AppSpec, CloseResponse, QuitResponse, Tx, WindowPlacement};
 use app::{ExitIntent, SidebarTab, State, ViewMode};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.iter().any(|arg| arg == "--version") {
+    if args.iter().skip(1).take_while(|arg| arg.as_str() != "--").any(|arg| arg == "--version") {
         println!("Typora Rune {BUILD_LABEL}");
         return;
     }
     if args.len() >= 4 && args[1] == "--export-html" {
-        let dark = args.get(4).map(|theme| theme != "light").unwrap_or(true);
+        let dark = args.get(4).is_some_and(|theme| matches!(theme.as_str(), "dark" | "night"));
         match app::export_file_to_html(
             std::path::Path::new(&args[2]),
             std::path::Path::new(&args[3]),
@@ -45,7 +45,7 @@ fn main() {
         }
     }
     if args.len() >= 4 && args[1] == "--export-pdf" {
-        let dark = args.get(4).map(|theme| theme != "light").unwrap_or(true);
+        let dark = args.get(4).is_some_and(|theme| matches!(theme.as_str(), "dark" | "night"));
         match app::export_file_to_pdf(
             std::path::Path::new(&args[2]),
             std::path::Path::new(&args[3]),
@@ -72,6 +72,8 @@ fn main() {
         families: ("Segoe UI, Microsoft YaHei UI, Helvetica Neue, Arial", "Consolas"),
         scenes: &[
             ("default", |_: &mut State| {}),
+            ("blank", |_: &mut State| {}),
+            ("restored", |_: &mut State| {}),
             ("block-edit", |s: &mut State| {
                 s.begin_block(3);
             }),
@@ -99,7 +101,8 @@ fn main() {
                 s.set_theme(crate::theme::ThemeName::Sky);
                 s.doc_mut().text.text = "# 浅蓝\n\nA simple white document.".into();
             }),
-            ("light", |s: &mut State| s.dark = false),
+            ("light", |s: &mut State| s.theme_name = theme::ThemeName::GitHub),
+            ("night", |s: &mut State| s.theme_name = theme::ThemeName::Night),
             ("menu", |s: &mut State| s.menu = Some(0)),
             ("theme-menu", |s: &mut State| s.menu = Some(5)),
             ("about", |s: &mut State| s.about_open = true),

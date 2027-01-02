@@ -1,0 +1,9 @@
+[
+  { "t": 0.25, "type": "key", "name": "o", "cmd": true, "shift": true },
+  { "t": 0.5, "type": "file-dialog", "path": "fixtures/workspace-demo" },
+  { "t": 0.75, "type": "secondary-click", "key": "file-6" },
+  { "t": 1, "type": "tap", "key": "ctx-delete" },
+  { "t": 1.25, "focus": false },
+  { "t": 1.5, "focus": true },
+  { "t": 1.75, "type": "key", "name": "Escape" }
+]

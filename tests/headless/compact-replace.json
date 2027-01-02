@@ -1,0 +1,4 @@
+[
+  { "t": 0.25, "type": "drag", "key": "sidebar-resizer", "dx": 165, "dy": 0, "dur": 0.35 },
+  { "t": 0.95, "type": "tap", "key": "replace-all" }
+]

@@ -6,7 +6,6 @@ use super::document::{ImageInsertMode, SidebarTab};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoredPrefs {
-    pub(crate) dark: bool,
     pub(crate) theme_name: crate::theme::ThemeName,
     pub(crate) sidebar_open: bool,
     pub(crate) sidebar_width: f32,
@@ -53,8 +52,7 @@ pub struct StoredPrefs {
 impl Default for StoredPrefs {
     fn default() -> Self {
         Self {
-            dark: true,
-            theme_name: crate::theme::ThemeName::Ink,
+            theme_name: crate::theme::ThemeName::default(),
             sidebar_open: true,
             sidebar_width: 272.0,
             sidebar_tab: SidebarTab::Files,

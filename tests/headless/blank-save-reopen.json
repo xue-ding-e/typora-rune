@@ -1,0 +1,9 @@
+[
+  { "t": 0.25, "type": "tap", "key": "writing-editor" },
+  { "t": 0.5, "type": "type", "text": "往返测试" },
+  { "t": 0.75, "type": "key", "name": "s", "cmd": true },
+  { "t": 1, "type": "file-dialog", "path": "scratch/save.md" },
+  { "t": 1.25, "type": "key", "name": "w", "cmd": true },
+  { "t": 1.5, "type": "key", "name": "t", "cmd": true, "shift": true },
+  { "t": 1.75, "type": "key", "name": "/", "cmd": true }
+]

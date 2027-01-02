@@ -1,0 +1,9 @@
+[
+  { "t": 0.25, "type": "key", "name": "o", "cmd": true, "shift": true },
+  { "t": 0.5, "type": "file-dialog", "path": "scratch/rename" },
+  { "t": 0.75, "type": "secondary-click", "key": "file-6" },
+  { "t": 1, "type": "tap", "key": "ctx-rename" },
+  { "t": 1.25, "type": "key", "name": "a", "cmd": true },
+  { "t": 1.5, "type": "type", "text": "bad/name.md" },
+  { "t": 2.45, "type": "key", "name": "Enter" }
+]

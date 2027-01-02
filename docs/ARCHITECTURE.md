@@ -23,7 +23,7 @@ theme.rs                应用主题与排版常量
 fixtures/               帮助文档、测试及无头调试场景的示例文件
 ```
 
-Rune 是外部依赖（git rev 固定）；应用只通过其公开 API 使用窗口、`El`、`TextEdit`、`Markdown`、`ImageCache`、`Tx`、`App` hooks 等。
+Rune 是外部依赖。普通依赖、测试依赖和上游工作区包使用同一 Git 提交，清单、锁文件与 `.rune-pin.json` 一起维护。应用通过公开 API 使用窗口、`El`、`TextEdit`、`Markdown`、`ImageCache`、`Tx` 和 `App` 钩子。升级时按[升级流程与排障](RUNE_UPGRADE.md)核对。
 
 ## 启动与窗口生命周期
 
@@ -47,8 +47,9 @@ Rune 是外部依赖（git rev 固定）；应用只通过其公开 API 使用�
 `markdown_blocks(text)` 扫描顶层块（fence/heading/rule/quote/table/list/paragraph），返回字节区间；`block_kind`、`outline()`、滚动 spy、源码偏移定位共用它。
 
 - ATX `#` 与 Setext `===`/`---` 均进入大纲；fence 内标题被排除。
-- `plain_outline_title` 清洗强调/代码/链接/图片为可见标题文本。
-- 交互与导出使用 Rune 的 Markdown 解析器，保留对应的源文本范围。
+- `extensions::parsed_headings` 提供大纲、目录和锚点标题。`plain_outline_title` 为文件摘要和清除格式提取行内文字。
+- 整篇与分块预览、查找和选区映射共用 `State::markdown_dialect`。显式的行内 `<br>` 触发换行，普通软换行仍由用户偏好决定。脚注与提示框沿用应用的源位置转换和跳转逻辑。
+- 源码范围、富文本、表格和导出使用 `src/markdown/mod.rs` 中的选项，显式启用双波浪线删除线和紧跟段落的表格。表格编辑只接收真实单元格，HTML 保留短行的补空列。
 
 ## 撤销/重做
 
@@ -76,9 +77,10 @@ Rune 是外部依赖（git rev 固定）；应用只通过其公开 API 使用�
 
 ## 工作区与文件操作
 
-- `open_folder` 递归收集 `.md/.markdown/.mdown`（跳过隐藏/构建/依赖目录，深度≤8，数量≤300，大小≤4MB），工作区文件成为 `docs`；相对路径为标题；`file_view_tree` 切换树/平铺；一级目录分组可折叠；根节点 `root_collapsed`。
+- `open_folder` 借助 `services/workspace.rs` 一次扫描目录与 Markdown 文件。跳过隐藏、构建和依赖目录，最多深入 8 层，收集 300 篇不超过 4 MiB 的文档。文件树按完整相对路径记录折叠状态，空目录与同名子目录可独立操作。平铺列表显示文档摘要。
 - 文件操作通过 `std::fs`；`context_*` 与 `active_*` 共享真实复制/重命名/删除/移动逻辑；`open_new_window` 启独立进程。
-- `app/confirmation.rs` 统一处理关闭、退出和工作区切换。最后一篇确认前保留待丢弃文档的草稿，取消不会执行待处理操作。
+- `app/confirmation.rs` 统一处理关闭、退出和工作区切换。最后一篇确认前保留待丢弃文档的草稿，取消不会执行待处理操作。对话框保留进入前的段落编辑状态。
+- `app/interaction.rs` 负责菜单失焦、弹窗取消、输入焦点恢复和结果列表导航。临时菜单在窗口失焦时收起。保存和退出确认使用独立的模态焦点范围。
 
 ## 侧栏与查找
 
@@ -88,8 +90,8 @@ Rune 是外部依赖（git rev 固定）；应用只通过其公开 API 使用�
 
 ## 查找替换、快速打开和最近记录
 
-- 查找基于渲染文本与偏移映射；替换直接改文档字符串并记录历史；`F3`/`Shift+F3` 循环。
-- `quick_open_results` 对已加载文档与存在但未加载的最近文件评分：标题前缀 0、标题子串 1、路径子串 2、标题子序列 3、路径子序列 4；稳定排序。
+- 实时预览按可见文字查找并映射回源码，源码模式直接查找原文。替换会记录历史。`F3` 和 `Shift+F3` 循环前进或后退。
+- `quick_open_results` 按标题前缀、标题子串、路径子串、标题子序列、路径子序列稳定排序。路径子序列只在查询含路径分隔符时生效，避免从多个无关目录各取一个字母拼成“匹配”。
 - 最近文件、目录、导出分别持久化；`normalized_path_key` 处理 Windows `\\?\` 与大小写；恢复/打开时清理失效项。
 
 ## 导出
@@ -97,13 +99,14 @@ Rune 是外部依赖（git rev 固定）；应用只通过其公开 API 使用�
 - `export::markdown_to_html` 独立于 Rune 的 HTML 生成器（语义块/内联、主题 CSS、base64 图片）；`markdown_to_html_fragment` 供“复制为 HTML 代码”。
 - `highlight_code` 是轻量词法器，支持 Rust/JS/TS/Python/JSON/Bash/PowerShell/CSS；未知语言完全转义；不是完整语法高亮器。
 - `print_html_to_pdf` 找 Edge/Chrome，无头 `--print-to-pdf`；PDF 样式由 `@page{size;margin}` 控制，GUI 导出按偏好替换纸张/边距；CLI 静态导出固定 A4/默认边距。
-- 可解析的公式生成 MathML，Mermaid 图表以嵌入式 SVG 输出，无法转换的内容保留源码。
+- 可解析的公式生成 MathML，Mermaid 图表以嵌入式 SVG 输出。渲染成功后仍检查 `skipped_statements`，按图内行号在图注中列出经过 HTML 转义的遗漏语句。无法转换的内容保留源码。
 - `print_preview` 生成临时 PDF 后用系统默认查看器打开；不是原生打印对话框。
 
 ## UI 与主题
 
 - `ui/` 纯函数式构造组件，事件闭包直接改 `State`/调用 `Tx`。注意 `.on_press` 必须放在行容器的链内、命中区域需要 `.hit()`；模态遮罩/card 不应吞掉子控件事件。
-- `theme.rs` 定义深墨、素白、暖纸、青苇和浅蓝五套主题。`ThemeName::parse` 识别早期偏好，之后使用新 ID 保存主题。
+- `theme.rs` 以主题 ID 作为唯一依据，默认 GitHub。Night 和深墨分别使用 `night` 和 `ink`，避免深色模式覆盖具体主题。v65 的配色可在“旧版配色”中选择。
+- `export/style.rs` 从同一调色板生成 HTML 颜色变量。导出 PDF 时也把页面边距设为所选主题的背景色。
 - 帮助菜单共享项目地址常量，离线指南在编译时嵌入程序。原生窗口、关于界面和打包图标以 `assets/logo/app.svg` 为设计源。
 
 ## 测试与调试

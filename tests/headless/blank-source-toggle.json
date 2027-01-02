@@ -1,0 +1,10 @@
+[
+  { "t": 0.25, "type": "tap", "key": "writing-editor" },
+  { "t": 0.5, "type": "type", "text": "首尾" },
+  { "t": 0.75, "type": "key", "name": "Left" },
+  { "t": 1, "type": "tap", "key": "footer-source" },
+  { "t": 1.25, "type": "type", "text": "甲" },
+  { "t": 1.5, "type": "tap", "key": "footer-source" },
+  { "t": 1.75, "type": "type", "text": "乙" },
+  { "t": 2, "type": "key", "name": "/", "cmd": true }
+]

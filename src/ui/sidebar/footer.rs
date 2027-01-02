@@ -52,16 +52,11 @@ pub(super) fn sidebar_footer(s: &State, t: &Theme, height: f32) -> El {
                 )
                 .child(dots)
                 .on_press(|s: &mut State, tx: &mut Tx| {
+                    s.dismiss_transient_menus();
                     s.sidebar_menu_open = true;
                     tx.focus_when_shown("sidebar-open-folder", false);
                 }),
         )
-}
-
-fn dismiss(s: &mut State, tx: &mut Tx) {
-    s.sidebar_menu_open = false;
-    s.focus_empty_page(tx);
-    tx.instant();
 }
 
 fn action(t: &Theme, key: &str, label: &str, f: impl Fn(&mut State, &mut Tx) + 'static) -> El {
@@ -112,7 +107,7 @@ pub(crate) fn sidebar_menu(s: &State, t: &Theme, height: f32) -> El {
                 "文档树"
             },
             |s, _| {
-                s.file_view_tree = !s.file_view_tree;
+                s.show_file_view(!s.file_view_tree);
                 s.root_collapsed = false;
             },
         ));
@@ -160,7 +155,8 @@ pub(crate) fn sidebar_menu(s: &State, t: &Theme, height: f32) -> El {
         .key("sidebar-location-menu")
         .role("menu")
         .label("文件夹位置")
-        .modal_tx(true, dismiss)
+        .focus_group()
+        .modal_tx(true, State::dismiss_popup)
         .modal_secondary_repost(false)
         .transition(rune::Transition::none())
         .absolute(4.0, (height - menu_height - 2.0).max(0.0))

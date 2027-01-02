@@ -1,0 +1,9 @@
+[
+  { "t": 0.25, "type": "tap", "key": "writing-editor" },
+  { "t": 0.5, "type": "type", "text": "测试" },
+  { "t": 0.75, "type": "key", "name": "f", "cmd": true },
+  { "t": 1, "type": "type", "text": "测" },
+  { "t": 1.25, "type": "key", "name": "Escape" },
+  { "t": 1.5, "type": "key", "name": "f", "cmd": true },
+  { "t": 1.75, "type": "type", "text": "试" }
+]

@@ -70,6 +70,43 @@ impl State {
         }
     }
 
+    /// Saving flushes pending Markdown but is not an instruction to stop
+    /// typing. Reparse in case the edit changed the block boundaries.
+    pub(super) fn commit_for_save(&mut self, tx: &mut Tx) {
+        if self.editing_block.is_some() {
+            self.commit_block();
+            self.resume_live_selection(tx);
+            self.observe_history();
+        } else {
+            self.restore_input_focus(tx);
+        }
+    }
+
+    /// Remount the block containing the document selection after a command
+    /// that had to commit and reparse it. Keep both ends of a reversed range.
+    pub(super) fn resume_live_selection(&mut self, tx: &mut Tx) {
+        if self.view_mode != ViewMode::Live || self.read_only || self.editing_block.is_some() {
+            return;
+        }
+        let (a, b) = (self.doc().text.anchor, self.doc().text.focus);
+        let Some((idx, range)) = self.blocks().into_iter().enumerate()
+            .find(|(_, r)| r.start <= a.min(b) && a.max(b) <= r.end)
+        else {
+            self.focus_empty_page(tx);
+            return;
+        };
+        if self.activate_block(idx) {
+            self.writing_doc = None;
+            let (a, b) = (a - range.start, b - range.start);
+            if self.active_block_is_rich() {
+                crate::markdown::blocks::select_rich_source_range(&mut self.block_visual, a, b);
+            } else {
+                self.block_edit.set_selection(a, b);
+            }
+            tx.focus_when_shown("block-editor", false);
+        }
+    }
+
     /// Whether the active block can safely use the visual rich-text editor.
     /// Unsupported Markdown must stay in the source editor so links, math and
     /// comments are never silently discarded during a commit.

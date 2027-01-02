@@ -1,6 +1,7 @@
 use super::*;
 
 mod footer;
+mod tree;
 pub(super) use footer::sidebar_menu;
 
 fn fade_in(layer: El) -> El {
@@ -174,6 +175,7 @@ fn sidebar_find(s: &State, t: &Theme) -> El {
     let mut field = field.w_full().child(
         input
             .on_edit(|s: &mut State| &mut s.find_query)
+            .on_input_key(State::find_input_key)
             .on_input_change(|s: &mut State, _tx: &mut Tx| s.find_query_changed())
             .on_submit(|s: &mut State, tx: &mut Tx| s.next_match(true, tx)),
     );
@@ -299,6 +301,7 @@ fn sidebar_wheel(s: &mut State, ev: rune::WheelEvent, tx: &mut Tx) -> bool {
     }
     if s.sidebar_tab == SidebarTab::Outline {
         // Filter headings in place without changing the document's find query.
+        s.resume_after_find = s.editing_block.is_some();
         s.commit_block();
         s.find_open = true;
         tx.focus_when_shown("sidebar-find-input", false);
@@ -309,195 +312,36 @@ fn sidebar_wheel(s: &mut State, ev: rune::WheelEvent, tx: &mut Tx) -> bool {
 }
 
 fn files_tree(s: &State, t: &Theme) -> El {
-    let mut tree = col().key("file-tree").w_full();
+    let tree = col().key("file-tree").w_full();
     if s.file_view_tree && !s.workspace_name.is_empty() {
-        let root_dir = s
-            .workspace_dir
-            .clone()
-            .or_else(|| {
-                s.docs
-                    .iter()
-                    .find_map(|doc| doc.path.as_ref()?.parent().map(|p| p.to_owned()))
-            })
-            .unwrap_or_default();
-        tree = tree.child(
-            row()
-                .key("workspace-root")
-                .role("button")
-                .label(format!("折叠或展开工作区 {}", s.workspace_name))
-                .w_full()
-                .h(29.0)
-                .px(12.0)
-                .items_center()
-                .gap(5.0)
-                .cursor(Cursor::Pointer)
-                .hover_fill(t.file_hover_bg)
-                .child(
-                    text(if s.root_collapsed { "▸" } else { "▾" })
-                        .font(FONT_SMALL)
-                        .color(t.tab_inactive),
-                )
-                .child(el().size(15.0, 12.0).radius(2.0).fill(t.folder_icon))
-                .child(
-                    text(s.workspace_name.clone())
-                        .font(FONT_FILE)
-                        .color(t.file_text),
-                )
-                .on_press(|s: &mut State| s.toggle_root_collapsed())
-                .on_secondary_press(move |s: &mut State, press: PointerPress, _tx: &mut Tx| {
-                    s.open_context_menu(None, root_dir.clone(), press.x, press.y);
-                }),
-        );
+        return tree::workspace(tree, s, t);
     }
-    let filter = s.search.text.trim().to_lowercase();
-    let mut rows = col().w_full();
-    enum Entry<'a> {
-        File(usize, &'a crate::app::Doc),
-        Group {
-            name: String,
-            docs: Vec<(usize, &'a crate::app::Doc)>,
-        },
-    }
-    let group_of = |doc: &crate::app::Doc| -> Option<String> {
-        if !s.file_view_tree {
-            return None;
-        }
-        let root = s.workspace_dir.as_ref()?;
-        let rel = doc.path.as_ref()?.strip_prefix(root).ok()?;
-        let mut components = rel.components();
-        let first = components.next()?.as_os_str().to_str()?;
-        if components.next().is_some() {
-            Some(first.to_string())
-        } else {
-            None
-        }
-    };
-    let mut entries: Vec<Entry<'_>> = Vec::new();
+    let mut rows = tree;
     for (idx, doc) in s.docs.iter().enumerate() {
-        if s.workspace_dir.is_some() && s.docs.len() == 1 && doc.path.is_none() && !doc.dirty && doc.text.text.is_empty() { continue; }
-        if let Some(group) = group_of(doc) {
-            if let Some(Entry::Group { docs, .. }) = entries
-                .iter_mut()
-                .find(|entry| matches!(entry, Entry::Group { name, .. } if name == &group))
-            {
-                docs.push((idx, doc));
-            } else {
-                entries.push(Entry::Group {
-                    name: group,
-                    docs: vec![(idx, doc)],
-                });
-            }
-        } else {
-            entries.push(Entry::File(idx, doc));
+        if tree::visible_file(s, doc) {
+            rows = rows.child(list_file_row(s, t, idx, doc));
         }
     }
-    if s.file_view_tree && s.root_collapsed {
-        entries.clear();
-    }
-    for entry in entries {
-        match entry {
-            Entry::File(idx, doc) => {
-                if !filter.is_empty() && !doc.title.to_lowercase().contains(&filter) {
-                    continue;
-                }
-                rows = rows.child(tree_file_row(s, t, idx, doc, doc.title.clone(), 34.0));
-            }
-            Entry::Group { name, docs } => {
-                let visible: Vec<(usize, &crate::app::Doc)> = docs
-                    .into_iter()
-                    .filter(|(_, doc)| {
-                        filter.is_empty() || doc.title.to_lowercase().contains(&filter)
-                    })
-                    .collect();
-                if visible.is_empty() {
-                    continue;
-                }
-                let collapsed = s.collapsed_groups.contains(&name) && filter.is_empty();
-                let group_name = name.clone();
-                let group_dir = s
-                    .workspace_dir
-                    .as_ref()
-                    .map(|root| root.join(&name))
-                    .unwrap_or_else(|| std::path::PathBuf::from("."));
-                rows = rows.child(
-                    row()
-                        .key(format!("group-{name}"))
-                        .role("button")
-                        .label(format!("折叠或展开文件夹 {name}"))
-                        .w_full()
-                        .h(28.0)
-                        .pl(16.0)
-                        .pr(10.0)
-                        .items_center()
-                        .gap(6.0)
-                        .cursor(Cursor::Pointer)
-                        .hover_fill(t.file_hover_bg)
-                        .child(
-                            text(if collapsed { "▸" } else { "▾" })
-                                .font(FONT_SMALL)
-                                .color(t.tab_inactive),
-                        )
-                        .child(el().size(15.0, 12.0).radius(2.0).fill(t.folder_icon))
-                        .child(
-                            text(name.clone())
-                                .font(FONT_FILE)
-                                .color(t.file_text)
-                                .truncate(),
-                        )
-                        .on_press(move |s: &mut State| s.toggle_folder_group(&group_name))
-                        .on_secondary_press(
-                            move |s: &mut State, press: PointerPress, _tx: &mut Tx| {
-                                s.open_context_menu(None, group_dir.clone(), press.x, press.y);
-                            },
-                        ),
-                );
-                if !collapsed {
-                    let prefix = format!("{name}/");
-                    for (idx, doc) in visible {
-                        let display = doc
-                            .title
-                            .strip_prefix(&prefix)
-                            .unwrap_or(&doc.title)
-                            .to_string();
-                        rows = rows.child(tree_file_row(s, t, idx, doc, display, 48.0));
-                    }
-                }
-            }
-        }
-    }
-    tree = tree.child(rows);
-    tree
+    rows
 }
 
-pub(crate) fn tree_file_row(
-    s: &State,
-    t: &Theme,
-    idx: usize,
-    doc: &crate::app::Doc,
-    display_title: String,
-    left_pad: f32,
-) -> El {
+fn list_file_row(s: &State, t: &Theme, idx: usize, doc: &crate::app::Doc) -> El {
     let active = idx == s.active;
-    let doc_id = doc.id;
-    let display_title = if !s.file_view_tree {
-        doc.path
-            .as_deref()
-            .and_then(|path| path.file_name())
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or(display_title)
-    } else {
-        display_title
-    };
+    let display_title = doc.path.as_deref()
+        .and_then(|path| path.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| doc.title.clone());
+    let meta = if active { t.file_active_text.alpha(0.8) } else { t.tab_inactive };
     let location = file_location(s, doc);
     let modified = file_modified_label(doc);
     let previews = file_preview_lines(doc);
-    col()
+    let item = col()
         .key(format!("file-{}", doc.id))
         .role("button")
         .label(format!("打开 {}", doc.title))
         .w_full()
         .h(98.0)
-        .pl(if s.file_view_tree { left_pad } else { 18.0 })
+        .pl(18.0)
         .pr(16.0)
         .pt(8.0)
         .pb(12.0)
@@ -522,14 +366,14 @@ pub(crate) fn tree_file_row(
                 .child(
                     text(location)
                         .font(theme::FONT_FILE_META)
-                        .color(t.tab_inactive)
+                        .color(meta)
                         .truncate()
                         .grow(1.0),
                 )
                 .child(
                     text(modified)
                         .font(theme::FONT_FILE_META)
-                        .color(t.tab_inactive),
+                        .color(meta),
                 ),
         )
         .child(
@@ -561,16 +405,16 @@ pub(crate) fn tree_file_row(
                     t.file_text
                 })
                 .truncate(),
-        )
-        .on_press(move |s: &mut State, tx: &mut Tx| s.select_doc(idx, tx))
+        );
+    file_actions(item, idx, doc.id)
+}
+
+fn file_actions(item: El, idx: usize, doc_id: u32) -> El {
+    item.on_press(move |s: &mut State, tx: &mut Tx| s.select_doc(idx, tx))
         .on_secondary_press(move |s: &mut State, press: PointerPress, tx: &mut Tx| {
+            if s.docs.get(idx).is_none_or(|doc| doc.id != doc_id) { return; }
             s.select_doc(idx, tx);
-            let dir = s
-                .docs
-                .iter()
-                .find(|d| d.id == doc_id)
-                .and_then(|d| d.path.as_ref())
-                .and_then(|p| p.parent())
+            let dir = s.docs[idx].path.as_deref().and_then(|path| path.parent())
                 .map(std::path::Path::to_path_buf)
                 .or_else(|| s.workspace_dir.clone())
                 .unwrap_or_else(|| std::path::PathBuf::from("."));
@@ -583,10 +427,10 @@ fn file_location(s: &State, doc: &crate::app::Doc) -> String {
         return String::new();
     };
     if let Some(root) = s.workspace_dir.as_ref() {
-        if let Ok(relative) = path.strip_prefix(root) {
-            if let Some(parent) = relative.parent().filter(|p| !p.as_os_str().is_empty()) {
-                return parent.to_string_lossy().replace('\\', "/");
-            }
+        if let Ok(relative) = path.strip_prefix(root)
+            && let Some(parent) = relative.parent().filter(|p| !p.as_os_str().is_empty())
+        {
+            return parent.to_string_lossy().replace('\\', "/");
         }
         return root
             .file_name()

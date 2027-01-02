@@ -1,5 +1,7 @@
 [
   { "t": 0.1, "type": "tap", "key": "block-editor" },
   { "t": 0.3, "type": "type", "text": " TEST" },
-  { "t": 0.55, "type": "key", "name": "Enter", "cmd": true }
+  { "t": 0.55, "type": "key", "name": "Enter", "cmd": true },
+  { "t": 1.05, "type": "key", "name": "s", "cmd": true, "shift": true },
+  { "t": 1.45, "type": "file-dialog", "path": "scratch/result.md" }
 ]

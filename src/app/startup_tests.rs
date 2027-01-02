@@ -1,6 +1,8 @@
 //! End-user launches must not inherit the fixture workspace used by editor tests.
 use super::*;
 
+mod interaction;
+
 struct Profile(PathBuf);
 
 impl Profile {
@@ -51,7 +53,10 @@ fn fresh_and_legacy_profiles_open_a_single_clean_untitled_page() {
 }
 
 fn desktop(scale: f32) -> rune::Runtime<State> {
-    let size = (1200.0, 800.0);
+    desktop_at((1200.0, 800.0), scale)
+}
+
+fn desktop_at(size: (f32, f32), scale: f32) -> rune::Runtime<State> {
     let spec = rune::AppSpec {
         on_key: Some(crate::commands::on_key),
         ..rune::AppSpec::new(
@@ -202,19 +207,47 @@ fn help_menu_uses_project_links_and_local_guides() {
 }
 
 #[test]
-fn previous_theme_preferences_select_the_corresponding_new_palettes() {
+fn theme_preferences_round_trip_without_replacing_the_requested_theme() {
     use crate::theme::ThemeName;
-    for (prior, expected) in [
-        ("night", ThemeName::Ink),
-        ("github", ThemeName::Pearl),
-        ("pixyll", ThemeName::Reed),
-        ("whitey", ThemeName::Sky),
-        ("newsprint", ThemeName::Parchment),
+    let profile = Profile::new();
+    for name in ThemeName::ALL.into_iter().chain(ThemeName::RUNE) {
+        let id = name.id();
+        assert_eq!(ThemeName::parse(id), Some(name));
+        assert_eq!(ThemeName::parse(&format!("{id}.css")), Some(name));
+        std::fs::write(prefs_file(&profile.0), format!("theme={id}\n")).unwrap();
+        let state = restore_session(Some(&profile.0), None);
+        assert_eq!(state.current_theme(), name);
+        save_prefs_to(&profile.0, &state).unwrap();
+        assert!(std::fs::read_to_string(prefs_file(&profile.0)).unwrap().lines()
+            .any(|line| line == format!("theme={id}")));
+    }
+}
+
+#[test]
+fn fresh_profile_is_github_and_saved_night_uses_its_actual_palette() {
+    let profile = Profile::new();
+    let fresh = restore_session(None, None);
+    assert_eq!(fresh.current_theme().id(), "github");
+    assert_eq!(parse_prefs("theme=unknown\n").theme_name.id(), "github");
+    for (name, dark, values) in [
+        ("github", false, [0xffffff, 0xfafafa, 0x333333, 0x333333, 0x4183c4, 0xf8f8f8, 0xdfe2e5, 0x777777]),
+        ("night", true, [0x363b40, 0x2e3033, 0xb8bfc6, 0xdedede, 0xe0e0e0, 0x333333, 0x474d54, 0x9da2a6]),
     ] {
-        let prefs = parse_prefs(&format!("theme={prior}\n"));
-        assert_eq!(prefs.theme_name, expected);
-        assert_ne!(expected.id(), prior);
-        assert_eq!(ThemeName::parse(expected.id()), Some(expected));
+        std::fs::write(prefs_file(&profile.0), format!("theme={name}\n")).unwrap();
+        let state = restore_session(Some(&profile.0), None);
+        let p = state.palette();
+        assert_eq!(p.name.id(), name);
+        assert_eq!(p.dark, dark);
+        let html = state.current_html_for_export();
+        assert!(html.contains(&format!("· {}", p.name.label())));
+        assert!(html.contains("@page{background-color:var(--page)}"));
+        for (color, expected) in [p.editor_bg, p.sidebar_bg, p.text, p.heading, p.link, p.code_bg,
+                                  p.table_border, p.quote_text].into_iter().zip(values) {
+            assert_eq!(color, rune::Color::srgb(expected), "{name}");
+            if color != p.sidebar_bg {
+                assert!(html.contains(&format!("#{expected:06X}")), "{name} {expected:06x}");
+            }
+        }
     }
 }
 
@@ -697,10 +730,10 @@ fn all_five_theme_menu_entries_apply_distinct_palettes_and_persist() {
         rt.click(&format!("theme-choice-{}", name.id()));
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.current_theme(), name);
-        assert_eq!(rt.state.dark, name.dark());
+        assert_eq!(rt.state.palette().dark, name.dark());
         assert!(rt.state.menu.is_none());
         let palette = rt.state.palette();
-        let tuple = (palette.editor_bg, palette.text, palette.heading);
+        let tuple = (palette.editor_bg, palette.text, palette.heading, palette.link);
         assert!(!palettes.contains(&tuple), "duplicate theme {:?}", name);
         palettes.push(tuple);
         save_prefs_to(&profile.0, &rt.state).unwrap();
@@ -1229,7 +1262,7 @@ fn toc_and_yaml_menu_preserve_raw_source_and_display_toc() {
     assert!(rt.state.doc().text.text.contains("[TOC]\n\n# 第一章"));
     assert_eq!(rt.state.outline().len(), 2);
     rt.update(|s, tx| {
-        s.toggle_source();
+        s.toggle_source(tx);
         assert!(s.follow_toc_link("#rune-toc-1", tx));
         assert_eq!(s.active_heading, Some(1));
     });
@@ -1280,7 +1313,7 @@ fn alerts_menu_wraps_paragraph_and_renders_semantic_label() {
     rt.click_by_role("menuitem", "Warning");
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.doc().text.text, "> [!WARNING]\n> 警告内容");
-    rt.update(|s, _| s.toggle_source());
+    rt.update(State::toggle_source);
     rt.frame(1.0 / 60.0);
     let source = &rt.state.doc().text.text;
     let transformed = rune_kit::markdown::Rendered::new_with_transform(source, rune_kit::markdown::Dialect::default(), &crate::markdown::extensions::transform(source));

@@ -1,7 +1,7 @@
 //! Source-aware `==text==` extension. Delimiters appear only in parser text events,
 //! never on code, math, raw HTML, image alt text or URL destinations.
 use std::ops::Range;
-use rune_markdown::{Event, Options, Parser, Tag, TagEnd};
+use rune_markdown::{Event, Parser, Tag, TagEnd};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HighlightSpan {
@@ -32,7 +32,7 @@ pub fn spans(source: &str) -> Vec<HighlightSpan> {
     let mut inline = 0usize;
     let mut opens: Vec<usize> = Vec::new();
     let mut result = Vec::new();
-    for (event, range) in Parser::new_ext(source, Options::all()).into_offset_iter() {
+    for (event, range) in Parser::new_ext(source, super::document_options()).into_offset_iter() {
         match event {
             Event::Start(Tag::CodeBlock(_) | Tag::Image { .. } | Tag::HtmlBlock) => { protected += 1; opens.clear(); }
             Event::End(TagEnd::CodeBlock | TagEnd::Image | TagEnd::HtmlBlock) => protected = protected.saturating_sub(1),

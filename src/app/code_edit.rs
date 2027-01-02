@@ -5,7 +5,7 @@ use rune_markdown::{Event, Options, Parser, Tag, TagEnd};
 fn code_at(text: &str, caret: usize) -> Option<(Range<usize>, String)> {
     let mut current: Option<(Range<usize>, String)> = None;
     let mut containers = 0usize;
-    for (event, range) in Parser::new_ext(text, Options::all()).into_offset_iter() {
+    for (event, range) in Parser::new_ext(text, crate::markdown::document_options()).into_offset_iter() {
         match event {
             Event::Start(Tag::BlockQuote(_) | Tag::List(_) | Tag::Item) => containers += 1,
             Event::End(TagEnd::BlockQuote(_) | TagEnd::List(_) | TagEnd::Item) => containers = containers.saturating_sub(1),

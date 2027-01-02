@@ -485,7 +485,7 @@ fn preferences_roundtrip_theme_sidebar_and_active_document() {
     let dir =
         std::env::temp_dir().join(format!("typora-rune-prefs-{}-{nonce}", std::process::id()));
     let mut state = init();
-    state.dark = false;
+    state.set_theme(theme::ThemeName::Pearl);
     state.sidebar_open = false;
     state.set_sidebar_width(392.0);
     state.sidebar_tab = SidebarTab::Outline;
@@ -509,8 +509,8 @@ fn preferences_roundtrip_theme_sidebar_and_active_document() {
     assert!(written.contains("window=100,120,1400,900,1.250,false,false"));
     assert!(written.contains("workspace=D:/notes/workspace"));
     let prefs = load_prefs_from(&dir).expect("load prefs");
-    assert_eq!(prefs.dark, false);
-    assert_eq!(prefs.sidebar_open, false);
+    assert_eq!(prefs.theme_name, theme::ThemeName::Pearl);
+    assert!(!prefs.sidebar_open);
     assert_eq!(prefs.sidebar_width, 392.0);
     assert_eq!(prefs.sidebar_tab, SidebarTab::Outline);
     assert_eq!(prefs.active_title.as_deref(), Some("diagrams-and-math.md"));
@@ -525,7 +525,7 @@ fn preferences_roundtrip_theme_sidebar_and_active_document() {
     );
     let mut restored = init();
     restored.apply_prefs(prefs);
-    assert!(!restored.dark);
+    assert!(!restored.palette().dark);
     assert!(!restored.sidebar_open);
     assert_eq!(restored.sidebar_width, 392.0);
     assert_eq!(restored.sidebar_tab, SidebarTab::Outline);
@@ -549,7 +549,7 @@ fn prefs_parser_clamps_width_and_defaults_on_garbage() {
     );
     assert_eq!(prefs.sidebar_width, 420.0);
     assert_eq!(prefs.sidebar_tab, SidebarTab::Outline);
-    assert!(prefs.dark);
+    assert_eq!(prefs.theme_name, theme::ThemeName::Night);
     let defaults = parse_prefs("not a prefs file\nsidebar_width=NaN\n");
     assert_eq!(defaults, StoredPrefs::default());
     let mut state = init();
@@ -992,6 +992,76 @@ fn crossing_inline_marks_keep_visible_text_and_semantics() {
 }
 
 #[test]
+fn rune_single_tildes_survive_preview_rich_edit_find_and_export() {
+    let source = "~原文~ 与 ~~删除~~ **强调**";
+    let mut state = empty_session();
+    state.doc_mut().text = TextEdit::new(source);
+    let preview = rune_kit::markdown::Rendered::new_with(source, state.markdown_dialect());
+    let visible = "~原文~ 与 删除 强调";
+    assert_eq!(preview.texts().next(), Some(visible));
+    state.open_find(&mut Tx::default(), false);
+    state.find_query = TextEdit::new("~原文~");
+    assert_eq!(state.find_matches(), vec![vec![0.."~原文~".len()]]);
+    assert!(can_edit_as_rich(source));
+    let edit = markdown_to_rich_edit(source);
+    assert_eq!(edit.text, visible);
+    assert_eq!(markdown_from_rich_edit(&edit), source);
+    let html = state.current_html_for_export();
+    assert!(html.contains("~原文~ 与 <del>删除</del> <strong>强调</strong>"));
+    state.view_mode = ViewMode::Source;
+    state.doc_mut().text.set_selection(1, 1);
+    assert!(!state.has_styled_scope());
+    let at = source.find("删除").unwrap();
+    state.doc_mut().text.set_selection(at, at);
+    assert!(state.has_styled_scope());
+    state.select(0, source.len());
+    assert!(state.apply_format(FormatAction::ClearFormat, &mut Tx::default()));
+    assert_eq!(state.doc().text.text, visible);
+    assert_eq!(plain_outline_title("~原文~ 和 `~~代码~~`"), "~原文~ 和 ~~代码~~");
+}
+
+#[test]
+fn rune_inline_breaks_keep_visible_text_and_source_offsets_in_tables() {
+    for tag in ["<br>", "<br/>", "<br />", "<BR>", "<bR  />"] {
+        let source = format!("| 标题 |\n| --- |\n| 甲{tag}乙 |");
+        let mut state = empty_session();
+        state.doc_mut().text = TextEdit::new(&source);
+        let preview = rune_kit::markdown::Rendered::new_with(&source, state.markdown_dialect());
+        assert!(preview.texts().any(|s| s == "甲\n乙"), "{tag}");
+        assert!(state.current_html_for_export().contains("甲<br>乙"), "{tag}");
+        state.open_find(&mut Tx::default(), true);
+        state.find_query = TextEdit::new("乙");
+        let at = source.find('乙').unwrap();
+        assert_eq!(state.find_matches(), vec![vec![at..at + '乙'.len_utf8()]]);
+        state.replace_query = TextEdit::new("丙");
+        assert_eq!(state.replace_all(&mut Tx::default()), 1);
+        assert_eq!(state.doc().text.text, source.replace('乙', "丙"));
+    }
+    let html = crate::export::markdown_to_html_fragment("甲<br class=x>乙 `<br>`", None);
+    assert!(html.contains("甲&lt;br class=x&gt;乙 <code>&lt;br&gt;</code>"));
+    let mut state = empty_session();
+    state.doc_mut().text = TextEdit::new("# 甲<br>乙");
+    assert_eq!(state.outline()[0].title, "甲 乙");
+    assert!(state.current_html_for_export().contains("<title>甲 乙</title>"));
+}
+
+#[test]
+fn rune_table_after_prose_uses_the_same_block_for_edit_and_export() {
+    let source = "说明\n列名 | 值\n--- | ---\n甲 | 乙";
+    let mut state = empty_session();
+    state.doc_mut().text = TextEdit::new(source);
+    let at = source.find('乙').unwrap();
+    state.doc_mut().text.set_selection(at, at);
+    let blocks = state.blocks();
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(block_kind(&source[blocks[1].clone()]), BlockKind::Table);
+    assert!(state.has_table_at_caret());
+    assert!(state.current_html_for_export().contains("<p>说明</p>\n<table>"));
+    assert!(state.edit_table(TableAction::InsertBelow, &mut Tx::default()));
+    assert!(state.doc().text.text.starts_with(source));
+}
+
+#[test]
 fn rich_parser_requires_semantic_and_source_roundtrip() {
     for (source, visible) in [("~~**删除粗体**~~", "删除粗体"), ("前 *outer **inner** end* 后", "前 outer inner end 后"), ("a * b * c", "a * b * c"), ("<u>**粗体**</u>", "粗体")] {
         assert!(can_edit_as_rich(source), "{source}");
@@ -1093,6 +1163,14 @@ fn outline_handles_setext_headings_and_strips_inline_markup() {
 }
 
 #[test]
+fn image_folder_date_placeholders_follow_utc_year_rollover() {
+    let template = "${filename}/${year}/${month}/${day}/${date}/${time}";
+    let path = Path::new("notes.md");
+    assert_eq!(expand_path_at(template, path, 1_798_761_599), "notes/2026/12/31/2026-12-31/23-59-59");
+    assert_eq!(expand_path_at(template, path, 1_798_761_600), "notes/2027/01/01/2027-01-01/00-00-00");
+}
+
+#[test]
 fn image_preferences_and_insertion_respect_modes_placeholders_and_folder_creation() {
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1139,15 +1217,15 @@ fn image_preferences_and_insertion_respect_modes_placeholders_and_folder_creatio
     assert!(dir.join("notes.assets/river-at-dawn.png").is_file());
 
     state.image_mode = ImageInsertMode::Custom;
-    state.image_custom_folder = TextEdit::new("./${filename}-media/${year}");
+    state.image_custom_folder = TextEdit::new("./${filename}-media/${title}");
     let resolved = state.resolved_image_folder().unwrap();
-    assert!(resolved.ends_with(Path::new("notes-media").join("2026")));
+    assert!(resolved.ends_with(Path::new("notes-media").join("notes")));
     let rel = state
         .insert_image_path(&source, &mut tx)
         .expect("insert custom template image");
-    assert_eq!(rel, "notes-media/2026/river-at-dawn.png");
+    assert_eq!(rel, "notes-media/notes/river-at-dawn.png");
     assert!(
-        dir.join("notes-media/2026/river-at-dawn.png")
+        dir.join("notes-media/notes/river-at-dawn.png")
             .is_file()
     );
 
@@ -1708,7 +1786,7 @@ fn edit_menu_copy_cut_and_select_all_operate_on_active_block_or_source() {
     assert!(!state.edit_copy(&mut tx));
     assert!(state.status.contains("请先进入"));
     // Source mode: select all and cut updates doc + dirty.
-    state.toggle_source();
+    state.toggle_source(&mut tx);
     assert!(state.edit_select_all());
     assert_eq!(state.doc().text.anchor, 0);
     assert_eq!(state.doc().text.focus, state.doc().text.text.len());
@@ -2011,7 +2089,7 @@ fn copy_as_markdown_and_html_produce_raw_and_rendered_fragment() {
     assert!(!html.contains("<!doctype html>"));
     assert!(!html.contains("<style>"));
     // Source selection copies/renders only the selected Markdown slice.
-    state.toggle_source();
+    state.toggle_source(&mut tx);
     let start = original.find("# Typora Rune").unwrap();
     let end = start + "# Typora Rune".len();
     state.select(start, end);
@@ -2305,7 +2383,7 @@ fn inline_format_commands_preserve_live_and_source_modes() {
 
         let mut source = init();
         let mut source_tx = Tx::default();
-        source.toggle_source();
+        source.toggle_source(&mut source_tx);
         source.doc_mut().text.text = "format me".into();
         source.doc_mut().text.anchor = 0;
         source.doc_mut().text.focus = 6;

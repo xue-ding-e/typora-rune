@@ -1,8 +1,8 @@
 {
   "schema": 2,
   "project": "typora-rune",
-  "baseline_build": "v65",
-  "updated": "2026-12-26",
+  "baseline_build": "v67",
+  "updated": "2026-12-27",
   "status_legend": {
     "implemented": "已实现并验证所列场景",
     "partial": "已覆盖基本场景，仍有已知限制",
@@ -16,8 +16,9 @@
       "priority": "P0",
       "status": "partial",
       "expected": "在光标处或选区切换格式，保留文字和编辑模式。",
-      "rune_implementation": "同一选区反复执行命令可取消样式，格式范围映射回 Markdown。",
+      "rune_implementation": "同一选区反复执行命令可取消样式，格式范围映射回 Markdown。仅双波浪线触发删除线。",
       "verification": [
+        "app::tests::rune_single_tildes_survive_preview_rich_edit_find_and_export",
         "app::tests::inline_format_at_caret_targets_current_word",
         "app::tests::repeated_inline_shortcuts_toggle_the_same_current_word_span"
       ],
@@ -72,11 +73,15 @@
       "title": "文件树",
       "priority": "P0-fixed-history",
       "status": "implemented",
-      "expected": "点击根节点和文件夹可切换展开状态。",
-      "rune_implementation": "根节点与子目录分组分别记住折叠状态。",
+      "expected": "根目录、同名子目录、空目录可以独立浏览并在选定路径创建文件。",
+      "rune_implementation": "按完整相对路径记录折叠状态，方向键导航，F2 重命名，定位文档只展开所在路径。",
       "verification": [
         "tests/headless/root-collapse-toggle.json",
-        "tests/headless/workspace-collapse.json"
+        "tests/headless/workspace-collapse.json",
+        "tests/headless/tree-nested-reveal.json",
+        "tests/headless/tree-nested-create.json",
+        "tests/headless/tree-keyboard-rename.json",
+        "tests/headless/tree-keyboard-folder.json"
       ],
       "next_action": ""
     },
@@ -102,10 +107,13 @@
       "priority": "P1",
       "status": "partial",
       "expected": "编辑和替换可以撤销并重做。",
-      "rune_implementation": "恢复文本、样式和对应选区。",
+      "rune_implementation": "恢复文本、样式和选区。切换源码或右键当前文件保留历史，删除后不跨文件撤销。",
       "verification": [
         "app::tests::replace_current_and_all_are_undoable_and_redoable",
-        "app::tests::italic_without_selection_formats_current_word_and_undo_redo_restores_block"
+        "app::tests::italic_without_selection_formats_current_word_and_undo_redo_restores_block",
+        "app::startup_tests::interaction::toggling_source_keeps_caret_and_history_in_the_current_view",
+        "app::startup_tests::interaction::deletion_in_a_disposable_workspace_cannot_undo_into_another_file",
+        "tests/headless/italic-undo.json"
       ],
       "next_action": "继续补充跨段和多文档编辑组合。"
     },
@@ -120,7 +128,9 @@
       "verification": [
         "app::tests::preferences_roundtrip_theme_sidebar_and_active_document",
         "app::tests::preferences_roundtrip_editor_export_and_image_options",
-        "app::startup_tests::previous_theme_preferences_select_the_corresponding_new_palettes"
+        "app::startup_tests::theme_preferences_round_trip_without_replacing_the_requested_theme",
+        "tests/headless/profile-night-existing.json",
+        "tests/headless/theme-night-keyboard.json"
       ],
       "next_action": "复核不同缩放比例下的键盘操作。"
     },
@@ -159,8 +169,10 @@
       "priority": "P1",
       "status": "partial",
       "expected": "高亮、目录和链接在预览和导出中保持含义。",
-      "rune_implementation": "解析时保留源文档字节位置，按偏好渲染扩展。",
+      "rune_implementation": "解析时保留源文档字节位置，按偏好渲染扩展。紧跟段落的表格和行内换行可定位到原文。",
       "verification": [
+        "app::tests::rune_inline_breaks_keep_visible_text_and_source_offsets_in_tables",
+        "app::tests::rune_table_after_prose_uses_the_same_block_for_edit_and_export",
         "app::startup_tests::markdown_highlight_preference_hides_delimiters_preserves_source_and_exports",
         "app::startup_tests::toc_export_has_current_document_anchors_and_hides_metadata"
       ],
@@ -173,8 +185,10 @@
       "priority": "P1",
       "status": "partial",
       "expected": "保留本地图片、数学公式与图表。",
-      "rune_implementation": "HTML 嵌入资源，PDF 使用本地打印引擎。",
+      "rune_implementation": "HTML 嵌入资源，PDF 使用本地打印引擎。部分绘制的 Mermaid 在图下注明未绘制的语句和行号。",
       "verification": [
+        "export::tests::mermaid_export_discloses_skipped_lines_as_escaped_text",
+        "export::tests::mermaid_export_keeps_the_last_flowchart_node_inside_the_viewbox",
         "app::tests::exporting_current_document_writes_standalone_html_without_dirtying",
         "export::tests::mermaid_export_embeds_static_svg_and_preserves_unsupported_source"
       ],
@@ -228,6 +242,7 @@
       "expected": "公开示例不依赖个人目录。",
       "rune_implementation": "调试程序从隔离的工作区副本回放事件，记录界面元素和截图。",
       "verification": [
+        "tests/headless/rune-markdown.json",
         "tests/headless/context-menu-rename-e2e.json",
         "tests/headless/insert-image-e2e.json"
       ],
@@ -240,11 +255,17 @@
       "priority": "P0",
       "status": "partial",
       "expected": "七组菜单的操作使用真实命令，帮助链接指向本项目。",
-      "rune_implementation": "已验证离线文档和线上链接、菜单操作及五套配色。",
+      "rune_implementation": "Windows 菜单支持连续悬停换组、按住滑动、助记键、方向键和逐层退出。失焦收起临时菜单并保留输入位置。",
       "verification": [
         "app::startup_tests::all_menu_panels_are_distinct_and_file_actions_are_real",
         "app::startup_tests::help_menu_uses_project_links_and_local_guides",
-        "app::startup_tests::all_five_theme_menu_entries_apply_distinct_palettes_and_persist"
+        "app::startup_tests::all_five_theme_menu_entries_apply_distinct_palettes_and_persist",
+        "app::startup_tests::interaction::every_submenu_opens_by_hover_and_dismisses_one_level_at_a_time",
+        "app::startup_tests::interaction::menu_dismissal_preserves_writing_caret_and_accepts_the_next_ime_commit",
+        "tests/headless/menu-hover-forward.json",
+        "tests/headless/menu-hover-reverse.json",
+        "tests/headless/menu-submenu-blur.json",
+        "tests/headless/compact-export.json"
       ],
       "next_action": "macOS 原生菜单需要在对应平台验证。"
     },
@@ -274,6 +295,42 @@
         "docs/images/outline-restored-v65.png",
         "docs/images/files-find-v65.png"
       ]
+    },
+    {
+      "id": "PAR-029",
+      "area": "theme",
+      "title": "默认主题与主题恢复",
+      "priority": "P0",
+      "status": "implemented",
+      "expected": "新配置默认 GitHub。Night、GitHub 和旧版配色使用各自独立的主题标识。",
+      "rune_implementation": "按主题标识恢复配色，编辑器和导出共享背景、正文、链接和表格等颜色。",
+      "verification": [
+        "app::startup_tests::fresh_profile_is_github_and_saved_night_uses_its_actual_palette",
+        "app::startup_tests::theme_preferences_round_trip_without_replacing_the_requested_theme",
+        "tests/headless/theme-night-file.json",
+        "tests/headless/theme-github-default.json",
+        "tests/headless/profile-night-draft.json",
+        "tests/headless/profile-github-reset.json"
+      ],
+      "next_action": "",
+      "evidence": ["docs/images/night-file-v66.png", "docs/images/night-v66.png", "docs/images/github-v66.png"]
+    },
+    {
+      "id": "PAR-030",
+      "area": "search",
+      "title": "搜索结果与输入焦点",
+      "priority": "P1",
+      "status": "implemented",
+      "expected": "按键打开选中的结果，取消搜索后回到原编辑位置，替换控件在最小窗口内仍可操作。",
+      "rune_implementation": "快速打开与工作区搜索支持方向键和翻页。源码查找按字节范围选中原文，窄窗口自动分行。",
+      "verification": [
+        "app::startup_tests::interaction::workspace_search_keeps_active_block_edits_and_caret_on_cancel",
+        "app::startup_tests::interaction::source_regex_replace_and_undo_never_force_preview",
+        "tests/headless/quick-open-next.json",
+        "tests/headless/compact-replace.json"
+      ],
+      "next_action": "",
+      "evidence": ["docs/images/search-v66.png"]
     }
   ]
 }

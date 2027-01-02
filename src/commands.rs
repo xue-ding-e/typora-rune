@@ -6,6 +6,11 @@ use crate::app::{FormatAction, SettingsTab, State};
 /// menu actions and source/rich-editor keyboard actions share one dispatcher.
 pub(crate) fn editor_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.has_blocking_overlay() { return false; }
+    // An armed rich-text style has no characters yet. The field's local
+    // history cannot undo it, but our formatting checkpoint includes it.
+    if !ev.mods.alt && (ev.is_command('z') || ev.is_command('y')) {
+        return on_key(s, ev, tx);
+    }
     if ev.key == Key::Escape && s.editing_block.is_some() && s.menu.is_none() && s.context_menu.is_none() {
         let composing = if s.active_block_is_rich() { s.block_visual.preedit().is_some() } else { s.block_edit.preedit().is_some() };
         if !composing { s.finish_block(tx); return true; }
@@ -38,23 +43,18 @@ pub(crate) fn editor_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.close_confirm.is_some() {
+    // Modal controls get first refusal. Never let unhandled Enter, Undo or
+    // other global commands reach the document beneath a popup.
+    if s.has_blocking_overlay() {
         if ev.key == Key::Escape {
-            s.cancel_close(tx);
+            if s.menu.is_some() || s.context_menu.is_some() || s.sidebar_menu_open {
+                s.dismiss_popup(tx);
+            } else {
+                s.dismiss_dialog(tx);
+            }
+        } else if ev.key == Key::Enter && s.link_dialog.is_some() {
+            s.confirm_rich_link(tx);
         }
-        return true;
-    }
-    if s.emoji_open {
-        if ev.key == Key::Escape { s.close_emoji_picker(tx); }
-        return true;
-    }
-    if s.link_dialog.is_some() {
-        if ev.key == Key::Escape { s.cancel_rich_link(tx); }
-        else if ev.key == Key::Enter { s.confirm_rich_link(tx); }
-        return true;
-    }
-    // The modal menu handles Escape, navigation and activation itself.
-    if s.sidebar_menu_open {
         return true;
     }
     if ev.key == Key::Enter && (ev.mods.cmd || ev.mods.ctrl) && s.writing_doc.is_some() {
@@ -80,9 +80,8 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     if ev.key == Key::Escape {
-        if s.word_count_open { s.word_count_open = false; return true; }
-        if s.menu.is_some() || s.context_menu.is_some() {
-            s.dismiss_transient_menus();
+        if s.find_open || s.find_bar_open {
+            s.dismiss_sidebar_find(tx);
             return true;
         }
         if s.editing_block.is_some() {
@@ -92,59 +91,7 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             s.finish_block(tx);
             return true;
         }
-        if s.find_open && !s.has_blocking_overlay() {
-            s.dismiss_sidebar_find(tx);
-            return true;
-        }
-        if s.find_bar_open && !s.find_open {
-            s.close_find();
-            s.status.clear();
-            return true;
-        }
-        if s.workspace_search_open {
-            s.close_workspace_search();
-            return true;
-        }
-        if s.settings_open {
-            s.close_settings();
-            return true;
-        }
-        if s.quick_open {
-            s.close_quick();
-            return true;
-        }
-        if s.context_menu.is_some() {
-            s.close_context_menu();
-            return true;
-        }
-        if s.rename_dialog.is_some() {
-            s.cancel_rename();
-            return true;
-        }
-        if s.delete_confirm.is_some() {
-            s.cancel_delete();
-            return true;
-        }
-        if s.revert_confirm.is_some() {
-            s.cancel_revert();
-            return true;
-        }
-        if s.image_create_prompt.is_some() {
-            s.cancel_image_create();
-            return true;
-        }
-        if s.properties_doc.is_some() {
-            s.properties_doc = None;
-            return true;
-        }
-        if s.about_open {
-            s.about_open = false;
-            return true;
-        }
         return false;
-    }
-    if s.has_blocking_overlay() {
-        return true;
     }
     if matches!(ev.key, Key::Home | Key::End) && (ev.mods.ctrl || ev.mods.cmd) && !ev.mods.shift && !ev.mods.alt && s.jump_document_edge(ev.key == Key::End, tx) { return true; }
     if ev.is_command('j') && !ev.mods.shift && s.jump_to_document_selection(tx) { return true; }
@@ -231,11 +178,7 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if ev.is_command(',') {
-        if s.settings_open {
-            s.close_settings();
-        } else {
-            s.open_settings(SettingsTab::General);
-        }
+        s.open_settings(SettingsTab::General);
         return true;
     }
     #[cfg(not(target_os = "macos"))]
@@ -251,11 +194,7 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if ev.is_command('p') && !ev.mods.shift {
-        if s.quick_open {
-            s.close_quick();
-        } else {
-            s.open_quick(tx);
-        }
+        s.open_quick(tx);
         return true;
     }
     if ev.is_command('i') && ev.mods.shift {
@@ -283,7 +222,7 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if ev.is_command('/') {
-        s.toggle_source();
+        s.toggle_source(tx);
         return true;
     }
     if ev.is_command('l') && ev.mods.shift {
@@ -324,11 +263,7 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if ev.is_command('f') {
         if ev.mods.shift {
-            if s.workspace_search_open {
-                s.close_workspace_search();
-            } else {
-                s.open_workspace_search(tx, None);
-            }
+            s.open_workspace_search(tx, None);
         } else {
             s.open_find(tx, false);
         }

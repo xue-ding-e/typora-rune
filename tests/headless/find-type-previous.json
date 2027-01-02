@@ -1,0 +1,5 @@
+[
+  { "t": 0.25, "type": "key", "name": "f", "cmd": true },
+  { "t": 0.5, "type": "type", "text": "Typora" },
+  { "t": 0.75, "type": "key", "name": "Enter", "shift": true }
+]

@@ -42,7 +42,6 @@ pub(super) fn parse_prefs(text: &str) -> StoredPrefs {
             "theme" => {
                 if let Some(name) = theme::ThemeName::parse(value) {
                     prefs.theme_name = name;
-                    prefs.dark = name.dark();
                 }
             }
             "sidebar_open" => prefs.sidebar_open = value == "true" || value == "1",
@@ -377,7 +376,6 @@ pub(super) fn load_drafts_from(dir: &Path) -> Vec<SavedDraft> {
 
 impl State {
     pub(super) fn apply_prefs(&mut self, prefs: StoredPrefs) {
-        self.dark = prefs.dark;
         self.theme_name = prefs.theme_name;
         self.sidebar_open = prefs.sidebar_open;
         self.set_sidebar_width(prefs.sidebar_width);

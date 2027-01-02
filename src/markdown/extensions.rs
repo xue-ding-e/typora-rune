@@ -32,12 +32,15 @@ pub fn parsed_headings(source: &str) -> Vec<(u8, String, usize)> {
     let mut current: Option<(u8, String, usize)> = None;
     let front_end = front_matter_range(source).map_or(0, |r| r.end);
     let mut containers = 0usize;
-    for (event, range) in Parser::new_ext(&source[front_end..], Options::all()).into_offset_iter() {
+    for (event, range) in Parser::new_ext(&source[front_end..], super::document_options()).into_offset_iter() {
         match event {
             Event::Start(Tag::BlockQuote(_) | Tag::List(_) | Tag::Item) => containers += 1,
             Event::End(rune_markdown::TagEnd::BlockQuote(_) | rune_markdown::TagEnd::List(_) | rune_markdown::TagEnd::Item) => containers = containers.saturating_sub(1),
             Event::Start(Tag::Heading { level, .. }) if containers == 0 => current = Some((level as u8, String::new(), front_end + range.start)),
             Event::Text(text) | Event::Code(text) if current.is_some() => current.as_mut().unwrap().1.push_str(&text),
+            Event::InlineHtml(tag) if super::is_html_break(&tag) => {
+                if let Some((_, title, _)) = &mut current { title.push(' '); }
+            }
             Event::End(rune_markdown::TagEnd::Heading(_)) => {
                 if let Some(heading) = current.take().filter(|h| !h.1.is_empty()) { headings.push(heading); }
             }
@@ -89,7 +92,7 @@ pub fn footnote_edits(source: &str) -> Vec<InputEdit> {
 
 fn footnote_edits_with_numbers(source: &str, numbers: &std::collections::BTreeMap<String, usize>) -> Vec<InputEdit> {
     let mut edits = Vec::new();
-    let events = Parser::new_ext(source, Options::ENABLE_FOOTNOTES | Options::ENABLE_TABLES).into_offset_iter();
+    let events = Parser::new_ext(source, Options::ENABLE_FOOTNOTES | super::table_options()).into_offset_iter();
     for (event, range) in events {
         match event {
             Event::FootnoteReference(label) => {
@@ -150,7 +153,7 @@ fn input_edits_with_numbers(source: &str, toc: &str, numbers: &std::collections:
     }
     let front_end = front.as_ref().map_or(0, |f| f.end);
     let mut containers = 0usize;
-    for (event, range) in Parser::new_ext(&source[front_end..], Options::all()).into_offset_iter() {
+    for (event, range) in Parser::new_ext(&source[front_end..], super::document_options()).into_offset_iter() {
         let range = range.start + front_end..range.end + front_end;
         match event {
             Event::Start(Tag::BlockQuote(_) | Tag::List(_) | Tag::Item) => containers += 1,

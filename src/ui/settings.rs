@@ -37,6 +37,21 @@ where
         .on_press(action)
 }
 
+fn theme_row(s: &State, t: &Theme, names: [theme::ThemeName; 5]) -> El {
+    row().w_full().gap(6.0).children(names.into_iter().map(|name| {
+        let sample = theme::named_theme(name);
+        let active = s.current_theme() == name;
+        row().key(format!("settings-theme-{}", name.id()))
+            .role("radio").label(name.label()).checked(active).focusable(true)
+            .h(32.0).grow(1.0).min_w(0.0).center().radius(4.0)
+            .fill(sample.editor_bg)
+            .border(if active { 2.0 } else { 1.0 }, if active { t.link } else { t.overlay_border })
+            .hover_fill(sample.file_hover_bg).cursor(Cursor::Pointer)
+            .child(text(name.label()).font(FONT_OVERLAY).color(sample.text))
+            .on_press(move |s: &mut State, tx: &mut Tx| { s.set_theme(name); tx.instant(); })
+    }))
+}
+
 pub(crate) fn settings_overlay(s: &State, t: &Theme) -> El {
     let mut nav = col()
         .w(148.0)
@@ -116,18 +131,12 @@ pub(crate) fn settings_overlay(s: &State, t: &Theme) -> El {
                         .justify_between()
                         .items_center()
                         .child(text("通用").font(TextStyle::new(20.0, 700.0)).color(t.overlay_text))
-                        .child(modal_button(t, "settings-close", "关闭", false, |s, _| s.close_settings())),
+                        .child(modal_button(t, "settings-close", "关闭", false, State::dismiss_dialog)),
                 )
                 .child(text("主题").font(FONT_SMALL).color(t.footer_text))
-                .child(
-                    col().gap(8.0)
-                        .children(theme::ThemeName::ALL.chunks(3).map(|names| {
-                            row().gap(8.0).children(names.iter().copied().map(|name| {
-                                modal_button(t, &format!("settings-theme-{}", name.id()), name.label(),
-                                    s.current_theme() == name, move |s, _| s.set_theme(name))
-                            }).collect::<Vec<_>>())
-                        }).collect::<Vec<_>>())
-                )
+                .child(theme_row(s, t, theme::ThemeName::ALL))
+                .child(text("旧版配色").font(FONT_SMALL).color(t.footer_text))
+                .child(theme_row(s, t, theme::ThemeName::RUNE))
                 .child(el().w_full().h(1.0).fill(t.overlay_border).my(4.0))
                 .child(text("启动与恢复").font(FONT_SMALL).color(t.footer_text))
                 .child(settings_radio(
@@ -176,7 +185,7 @@ pub(crate) fn settings_overlay(s: &State, t: &Theme) -> El {
                         .justify_between()
                         .items_center()
                         .child(text("编辑器").font(TextStyle::new(20.0, 700.0)).color(t.overlay_text))
-                        .child(modal_button(t, "settings-close", "关闭", false, |s, _| s.close_settings())),
+                        .child(modal_button(t, "settings-close", "关闭", false, State::dismiss_dialog)),
                 )
                 .child(text("正文字体").font(FONT_SMALL).color(t.footer_text))
                 .child(row().w_full().gap(4.0).items_center().children(theme::BodyFont::ALL.into_iter().map(|font| {
@@ -252,7 +261,7 @@ pub(crate) fn settings_overlay(s: &State, t: &Theme) -> El {
         crate::app::SettingsTab::Markdown => {
             content = content.child(row().w_full().justify_between().items_center()
                 .child(text("Markdown").font(TextStyle::new(20.0, 700.0)).color(t.overlay_text))
-                .child(modal_button(t, "settings-close", "关闭", false, |s, _| s.close_settings())))
+                .child(modal_button(t, "settings-close", "关闭", false, State::dismiss_dialog)))
                 .child(text("语法支持").font(FONT_SMALL).color(t.footer_text))
                 .child(settings_radio(t, "settings-auto-pair-markdown", "自动配对常用 Markdown 符号", s.auto_pair_markdown, |s, _| { s.auto_pair_markdown = !s.auto_pair_markdown; s.save_prefs(); }))
                 .child(settings_radio(t, "settings-copy-markdown-default", "默认复制 Markdown 源码（保留 HTML 格式）", s.copy_markdown_by_default, |s, _| { s.copy_markdown_by_default = !s.copy_markdown_by_default; s.save_prefs(); }))
@@ -276,13 +285,13 @@ pub(crate) fn settings_overlay(s: &State, t: &Theme) -> El {
                         .justify_between()
                         .items_center()
                         .child(text("导出").font(TextStyle::new(20.0, 700.0)).color(t.overlay_text))
-                        .child(modal_button(t, "settings-close", "关闭", false, |s, _| s.close_settings())),
+                        .child(modal_button(t, "settings-close", "关闭", false, State::dismiss_dialog)),
                 )
                 .child(text("HTML / PDF").font(FONT_SMALL).color(t.footer_text))
                 .child(settings_radio(
                     t,
                     "settings-export-follow-theme",
-                    "导出主题跟随当前编辑器主题（关闭后使用素白主题）",
+                    "导出主题跟随当前编辑器主题（关闭后使用 GitHub 主题）",
                     s.export_follow_theme,
                     |s, _| {
                         s.export_follow_theme = !s.export_follow_theme;
@@ -385,7 +394,7 @@ pub(crate) fn settings_overlay(s: &State, t: &Theme) -> El {
                         .justify_between()
                         .items_center()
                         .child(text("图像").font(TextStyle::new(20.0, 700.0)).color(t.overlay_text))
-                        .child(modal_button(t, "settings-close", "关闭", false, |s, _| s.close_settings())),
+                        .child(modal_button(t, "settings-close", "关闭", false, State::dismiss_dialog)),
                 )
                 .child(text("插入图片时（默认复制行为）").font(FONT_SMALL).color(t.footer_text))
                 .child(settings_radio(t, "settings-image-current", "复制图片到当前文件夹（./）", s.image_mode == crate::app::ImageInsertMode::CurrentFolder, |s, _| {
@@ -483,6 +492,7 @@ pub(crate) fn settings_overlay(s: &State, t: &Theme) -> El {
             row()
                 .key("settings-dialog")
                 .role("dialog")
+                .modal_tx(false, State::dismiss_dialog)
                 .label("偏好设置")
                 .w(720.0)
                 .h(520.0)

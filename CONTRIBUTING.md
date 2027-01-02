@@ -11,9 +11,13 @@
 - 新增界面截图使用项目内示例。请勿提交真实工作区、应用数据目录、访问凭据、个人邮箱、内部日志或第三方专有资源。
 - 公开提交宜使用代码托管平台提供的隐私邮箱。不要提交 `target/`、`dist/`、`exports/` 或临时测试资料。
 
+## 升级 Rune
+
+仓库规则位于根目录 `AGENTS.md`。在 Codex 中调用 `$rune-upgrade`，或打开 `.agents/skills/rune-upgrade/SKILL.md`。按[升级流程与排障](docs/RUNE_UPGRADE.md)记录基线、迁移与验证，直接修订已经失效的说明。用 Python 3.11 以上运行 `python scripts/check_rune.py` 核对固定提交和构建标识。
+
 ## 发布检查
 
-1. 同步 `Cargo.toml`、`Cargo.lock`、`src/main.rs` 中的版本信息和 [CHANGELOG.md](CHANGELOG.md)。
+1. 同步 `Cargo.toml`、`Cargo.lock`、`src/main.rs` 中的包版本、构建号和窗口标题。把当前版本写在 [CHANGELOG.md](CHANGELOG.md) 首节，在[验证记录](docs/EVIDENCE.md)首节注明本次使用的 Rune 完整提交号。
 2. 更新[行为记录](parity/ledger.json)，按照[测试说明](docs/TESTING.md)运行单元测试、桌面场景和发布程序检查。
 3. 检查发布内容、第三方声明、提交身份和下载文件。不要把本地调试程序作为发布包上传。
 4. 核对两个平台的 `main` 和发布标签，逐个检查下载文件的 SHA-256。
