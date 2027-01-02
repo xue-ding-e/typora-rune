@@ -33,6 +33,8 @@ v65 的 Windows 程序由 Windows 原生 MSVC 工具链构建，Linux 程序使�
 
 完成[发布检查](../CONTRIBUTING.md)后推送 `main`。双推送地址配置下执行一次 `git push origin main`，单地址则分别推送到已核实的两端。推送后分别读取远端分支并核对本地 `git rev-parse HEAD`。部分成功时只补失败的一端。检查工作区与未跟踪文件，除明确记录的未完工作外应为空。
 
+提交后从仓库根执行 `python scripts/check_delivery.py`，检查暂存区、工作区、未跟踪文件和已被仓库忽略却仍受跟踪的文件。在维护者的双远端配置中用 `python scripts/check_delivery.py --published` 核对两端的 `main`。发布后用 `python scripts/check_delivery.py --tag 实际标签` 核对两端分支与轻量或附注标签的最终提交。脚本只读取 Git 信息，不会代为清理、提交或发布。
+
 [CNB 配置](../.cnb.yml)只在推送 `main` 时打包。准备阶段先用 Python 3.11 运行 `scripts/check_rune.py`，检查框架提交、特性、声明、开发配置和应用版本。随后准备 Linux 工具链和 Windows GNU 交叉编译工具链，再并行执行测试、Linux 构建和 Windows 构建。每个任务使用独立的 Cargo 输出目录。依赖迁移步骤见[升级流程与排障](RUNE_UPGRADE.md)。
 
 [打包脚本](../scripts/package-ci.sh)会在 Linux 上核对版本和 HTML 导出，并检查 Windows 程序的 PE 架构、GUI 子系统和运行库依赖。所有任务成功后，流水线从 [CHANGELOG.md](../CHANGELOG.md) 提取本次更新，创建带构建编号的独立标签并上传附件。
