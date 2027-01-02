@@ -611,3 +611,21 @@ fn sidebar_find_restores_the_continuous_writer_after_file_filter() {
     type_text(&mut rt, "继续");
     assert_eq!(rt.state.current_markdown(), "正文继续");
 }
+
+#[test]
+fn untitled_file_find_does_not_show_the_file_list_empty_message() {
+    let mut rt = desktop(1.25);
+    type_text(&mut rt, "正文");
+    move_pointer(&mut rt, 80.0, 330.0);
+    wheel_at(&mut rt, "sidebar-empty-area", 48.0);
+    assert_eq!(rt.state.sidebar_tab, SidebarTab::Find);
+    assert!(rt.find("sidebar-find-input").is_some());
+    assert!(!rt.elements().iter().any(|e| e.text.as_deref() == Some("文件列表为空")));
+    type_text(&mut rt, "正");
+    assert_eq!(rt.state.find_matches().len(), 1);
+    assert!(!rt.elements().iter().any(|e| e.text.as_deref() == Some("没有匹配")));
+    wheel_at(&mut rt, "sidebar-empty-area", -48.0);
+    assert_eq!(focus(&rt).as_deref(), Some("writing-editor"));
+    type_text(&mut rt, "继续");
+    assert_eq!(rt.state.current_markdown(), "正文继续");
+}

@@ -246,16 +246,10 @@ pub(crate) fn sidebar_body(s: &State, t: &Theme, spy: Option<usize>) -> El {
             .center()
             .hit()
             .on_mount(|s: &mut State, _tx: &mut Tx| s.sidebar_scroll_y = 0.0);
-        if s.sidebar_hovered && !s.has_blocking_overlay() {
-            let label = if s.sidebar_tab == SidebarTab::Outline && !s.search.text.trim().is_empty() {
-                "没有匹配的标题"
-            } else if s.sidebar_tab == SidebarTab::Outline {
-                "大纲为空"
-            } else if s.file_view_tree {
-                "没有打开的文件夹"
-            } else {
-                "文件列表为空"
-            };
+        if s.sidebar_hovered
+            && !s.has_blocking_overlay()
+            && let Some(label) = sidebar_empty_label(s)
+        {
             area = area.child(fade_in(
                 text(label)
                     .key("sidebar-empty-hint")
@@ -277,6 +271,30 @@ pub(crate) fn sidebar_body(s: &State, t: &Theme, spy: Option<usize>) -> El {
             })
             .child(col().w_full().pt(8.0).pb(34.0).child(content)),
     )
+}
+
+fn sidebar_empty_label(s: &State) -> Option<&'static str> {
+    if s.find_open {
+        return if s.find_query.text.trim().is_empty() {
+            None
+        } else if s.find_matches().is_empty() {
+            Some("没有匹配")
+        } else {
+            None
+        };
+    }
+    if s.sidebar_tab == SidebarTab::Outline {
+        return Some(if s.search.text.trim().is_empty() {
+            "大纲为空"
+        } else {
+            "没有匹配的标题"
+        });
+    }
+    Some(if s.file_view_tree {
+        "没有打开的文件夹"
+    } else {
+        "文件列表为空"
+    })
 }
 
 fn scroll_key(tab: SidebarTab) -> &'static str {
