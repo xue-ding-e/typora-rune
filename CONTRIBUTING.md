@@ -4,7 +4,9 @@
 
 ## 开发与提交
 
-维护分支为 `main`。开始工作前同步远端，提交前运行 `cargo test --locked` 并检查 `git diff --check`。提交信息采用 Conventional Commits，例如 `fix(sidebar): 收起查找后恢复大纲`。每个提交只处理一件事，保留其他贡献者的改动。
+维护分支为 `main`。开始工作前核对远端，提交前运行 `cargo test --locked` 并检查 `git diff --check` 和 `git diff --cached --check`。提交信息采用 Conventional Commits，例如 `fix(sidebar): 收起查找后恢复大纲`。每个提交只处理一件事，保留其他贡献者的改动。
+
+功能通过验收后及时提交对应源码、回归测试和说明。清理已用完的临时文件，保留的本机产物应由精确的忽略规则覆盖。用 `git status --short --branch --untracked-files=all` 确认只剩明确标出的未完工作。维护者按[交付流程](docs/CI_CD.md)推送并跟进构建和发布。
 
 - 修改交互时先补回归测试，覆盖触发条件、退出路径、输入焦点和不应触发的场景。
 - 用 `TYPORA_RUNE_HOME` 指向临时目录进行桌面测试。保留正在编辑的窗口和真实偏好。

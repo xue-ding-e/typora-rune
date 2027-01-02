@@ -30,6 +30,10 @@ Thumbs.db
 # Generated test/coverage artifacts
 *.profdata
 /coverage/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
 
 # OpenCode local session state
 /.opencode/

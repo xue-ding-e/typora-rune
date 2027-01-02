@@ -26,4 +26,4 @@ description: 升级 Typora Rune 仓库使用的 anomalyco/rune 原生 UI 框架�
 1. 运行 `cargo test --locked`、`cargo build --locked`、`python scripts/headless_e2e.py`、`python scripts/headless_e2e.py --matrix`。检查总数、失败、跳过、焦点、写盘、重启、截图和元素树。按本轮影响加用例。在隔离目录验证 release 的版本、HTML、PDF 和对应平台打包，核对 CI 的 Linux 与 Windows GNU 路径。报告无法验证的部分。
 2. 每个问题在升级记录写清版本、触发/复现、症状、定位证据、无效尝试、正确处理、回归位置和剩余限制。同步维护本技能、测试说明、架构、内置指南、README、贡献指南、第三方声明、CI 与证据中受影响的内容。跨次适用的新规则同时写回根 AGENTS.md。旧做法在原处替换，历史事实按对应版本保留。
 3. 运行 `python scripts/check_rune.py --expect NEW`（用完整 SHA 替换 NEW）、`python -B -m unittest discover -s tests -p test_rune_check.py` 和 `git diff --check`。搜索旧 SHA、短号、版本、参数、路径和失败命令，逐个判定历史引用或失效引用。检查新增文件也会被 Git 收录、链接在仓库和便携包都可用。技能变更后用可用的 skill-creator 校验器检查，并按新说明做一次独立复核。
-4. 交付说明列出新旧版本、关键修复、可运行产物、实测结果与限制。升级授权不含提交、推送、发布、改全局配置或关闭用户窗口。
+4. 按根 AGENTS.md 的收尾规则分类清理、逐项提交、推送并跟进 CI 和发布，核对两端的提交、标签和制品。交付说明列出新旧版本、关键修复、可运行产物、实测结果与限制。不得修改用户全局配置或关闭用户窗口。
