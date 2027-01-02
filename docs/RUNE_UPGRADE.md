@@ -114,6 +114,7 @@ try {
 | Ctrl+A 只选择了当前段，跨段复制后空白减少 | 全选前合并仍在输入的内容。普通正文复制按原文移除解析到的强调符号。直接拼接渲染块或从行内富文本重新生成纯文字都会丢掉部分空格。原先用 Ctrl+A 测单段加粗的回放改用 Home 和 Shift+End，维持原断言 | `page-select-all`、`select_all_copy_and_multi_line_emphasis_preserve_authored_spacing` |
 | Ctrl+I 后词被真正选中，Enter 覆盖了词。两旁已有斜体时可能误配前后的星号 | 无显式选择时只临时选词，切换标记后还原插入点。跨行用解析事件定位标记，跳过代码和语法前缀。空文档先挂载输入框再设置后续输入样式 | `page-italic`、`page_emphasis_does_not_pair_stars_across_paragraphs`、`empty_document_can_arm_italic_then_type_without_losing_focus` |
 | 源码模式仍显示侧栏，Ctrl+I 修改了原文，返回后续写失焦 | 侧栏的持久化开关与显示条件分开。格式键在输入事件和全局分发前消费，保留全选和普通编辑。行号、底色及原文共用同一滚动容器，依据相同字体和实际折行测量。对照不可交互的装饰节点时单独检查绘制信息 | `page-source`、`page-tooltip`、`source_long_document_reveals_caret_and_keeps_gutter_in_sync` |
+| 上滑进入文件或大纲查找后，退出会丢失正文光标或连续输入状态 | 文件查找、大纲查找、正文 Ctrl+F 共用 `begin_sidebar_find` 的挂起逻辑。它保存块编辑和连续写作状态，提交活动块后把侧栏输入框设为唯一焦点。退出统一调用 `resume_live_selection`，恢复块编辑或 `writing-editor` | `sidebar_find_restores_an_active_block_editor_after_outline_filter`、`sidebar_find_restores_the_continuous_writer_after_file_filter`、`sidebar-outline-find`、`sidebar-files-find` |
 | 新年后图片目录测试失败 | 原期望固定为运行当年的 2026。目录写盘改用稳定占位符，UTC 年界前后各一秒另作固定断言，不依赖执行日期 | `image_folder_date_placeholders_follow_utc_year_rollover` |
 
 对应的 Rust 场景在 `src/app/startup_tests/interaction/document.rs`。复杂表格、嵌套列表和部分内联对象无法唯一反查原文时仍保留复制或原文编辑路径。大版本迁移和只修应用的任务都要更新实际受影响的说明与验证记录。
