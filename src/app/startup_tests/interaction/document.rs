@@ -629,3 +629,21 @@ fn untitled_file_find_does_not_show_the_file_list_empty_message() {
     type_text(&mut rt, "继续");
     assert_eq!(rt.state.current_markdown(), "正文继续");
 }
+
+#[test]
+fn sidebar_file_find_keeps_the_line_preserving_writer_mounted() {
+    let mut rt = desktop(1.25);
+    let raw = sample();
+    rt.update(|s, tx| {
+        s.doc_mut().text = TextEdit::new(&raw);
+        s.writing_doc = Some(s.doc().id);
+        s.sidebar_tab = SidebarTab::Files;
+        s.sidebar_scroll_y = 0.0;
+        s.begin_sidebar_find(tx);
+    });
+    frame(&mut rt);
+    assert_eq!(focus(&rt).as_deref(), Some("sidebar-find-input"));
+    assert!(rt.find("writing-editor").is_some());
+    assert!(rt.find("typora-markdown").is_none());
+    assert_eq!(rt.state.current_markdown(), raw);
+}
