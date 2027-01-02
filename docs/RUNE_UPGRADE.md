@@ -115,6 +115,7 @@ try {
 | Ctrl+I 后词被真正选中，Enter 覆盖了词。两旁已有斜体时可能误配前后的星号 | 无显式选择时只临时选词，切换标记后还原插入点。跨行用解析事件定位标记，跳过代码和语法前缀。空文档先挂载输入框再设置后续输入样式 | `page-italic`、`page_emphasis_does_not_pair_stars_across_paragraphs`、`empty_document_can_arm_italic_then_type_without_losing_focus` |
 | 源码模式仍显示侧栏，Ctrl+I 修改了原文，返回后续写失焦 | 侧栏的持久化开关与显示条件分开。格式键在输入事件和全局分发前消费，保留全选和普通编辑。行号、底色及原文共用同一滚动容器，依据相同字体和实际折行测量。对照不可交互的装饰节点时单独检查绘制信息 | `page-source`、`page-tooltip`、`source_long_document_reveals_caret_and_keeps_gutter_in_sync` |
 | 上滑进入文件或大纲查找后，退出会丢失正文光标或连续输入状态，未命名文档还显示“文件列表为空” | 文件查找、大纲查找、正文 Ctrl+F 共用 `begin_sidebar_find` 的挂起逻辑。它保存块编辑和连续写作状态，提交活动块后把侧栏输入框设为唯一焦点。退出统一调用 `resume_live_selection`，恢复块编辑或 `writing-editor`。空文件列表的提示再按查找状态分流，不把正文查找显示成文件夹状态 | `sidebar_find_restores_an_active_block_editor_after_outline_filter`、`sidebar_find_restores_the_continuous_writer_after_file_filter`、`untitled_file_find_does_not_show_the_file_list_empty_message`、`sidebar-outline-find`、`sidebar-files-find` |
+| 打开侧栏文件查找后，多空行正文变成一行，原来的 `asdasdd / asd / *asd*` 间距消失 | `find_bar_open` 原本强制普通编辑器切到 Markdown 预览，Rune Markdown 会按软换行折叠空白。侧栏查找继续使用 `writing-editor`，只把搜索框切成焦点所有者 | `sidebar_file_find_keeps_the_line_preserving_writer_mounted`，使用原始 27 行样例核对截图和元素树 |
 | 新年后图片目录测试失败 | 原期望固定为运行当年的 2026。目录写盘改用稳定占位符，UTC 年界前后各一秒另作固定断言，不依赖执行日期 | `image_folder_date_placeholders_follow_utc_year_rollover` |
 
 对应的 Rust 场景在 `src/app/startup_tests/interaction/document.rs`。复杂表格、嵌套列表和部分内联对象无法唯一反查原文时仍保留复制或原文编辑路径。大版本迁移和只修应用的任务都要更新实际受影响的说明与验证记录。

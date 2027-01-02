@@ -160,7 +160,10 @@ impl State {
         self.view_mode == ViewMode::Live
             && !self.read_only
             && self.editing_block.is_none()
-            && !self.find_bar_open
+            // The sidebar search owns focus but must not replace the active
+            // writer with Markdown preview. Preview collapses authored soft
+            // breaks and creates the screenshot regression.
+            && (!self.find_bar_open || self.find_open)
             && (self.doc().text.text.is_empty()
                 || self.writing_doc == Some(self.doc().id)
                 || (!self.markdown_highlight && line_preserving_prose(&self.doc().text.text)))
